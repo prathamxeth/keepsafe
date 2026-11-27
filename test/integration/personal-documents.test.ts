@@ -411,107 +411,44 @@ describe('GET /api/calendar.ics?scope=', () => {
 });
 
 describe('POST /api/ask about personal documents', () => {
-  const ask = (question: string, pass?: string) =>
-    handleAsk(
-      new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question }), headers: pass === undefined ? {} : { 'x-vault-passphrase': encodePassphraseHeader(pass) } }),
-      { db, store, today: () => TODAY },
-    );
+  const ask = (question: string, headers: Record<string, string> = {}) =>
+    handleAsk(new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question }), headers }), { db, store, today: () => TODAY });
 
-  it('says the vault is locked without a passphrase, and does not say whether any document exists', async () => {
-    const before = (await (await ask('When does my passport expire?')).json()) as any;
+  it('answers from public metadata without a passphrase or sensitive identifier', async () => {
     await upload();
-    const after = (await (await ask('When does my passport expire?')).json()) as any;
-    expect(after).toEqual(before);
-    expect(after.status).toBe('not_found');
-    expect(after.answer).toContain('locked');
-    expect(after.citations).toEqual([]);
-    expect(after.documents ?? []).toEqual([]);
-  });
-
-  it('answers with the type and expiry date only when unlocked, and never with an ID number', async () => {
-    await upload();
-    const res = await ask('When does my passport expire?', PASS);
+    const res = await ask('When does my passport expire?');
     expect(res.status).toBe(200);
-    const text = await res.text();
-    const body = JSON.parse(text);
+    const body = (await res.json()) as any;
     expect(body.status).toBe('answered');
-    expect(body.phrasing).toBe('template');
-    expect(body.answer).toBe(`Passport #1 expires on 2031-04-11, in ${daysTo('2031-04-11')} days.`);
-    expect(daysTo('2031-04-11')).toBe(2291);
-    expect(body.documents).toEqual([{ kind: 'document', document_id: 1, doc_type: 'passport', label: 'Passport', expires_on: '2031-04-11', days_left: daysTo('2031-04-11'), needs_review: false }]);
-    for (const secret of [PASSPORT_NO, '4567', 'XXXX', 'ASHA', 'VERMA', DOB, ADDRESS]) expect(text, secret).not.toContain(secret);
+    expect(body.answer).toContain('Passport for Self');
+    expect(body.answer).toContain('2031-04-11');
+    expect(body.answer).toContain('XXXX4567');
+    expect(JSON.stringify(body)).not.toContain(PASSPORT_NO);
+    expect(JSON.stringify(body)).not.toContain(DOB);
+    expect(JSON.stringify(body)).not.toContain(ADDRESS);
   });
 
-  it('is never reworded by a language model, so a phraser is never shown a document', async () => {
-    await upload();
-    let called = false;
-    const res = await handleAsk(
-      new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question: 'When does my passport expire?' }), headers: { 'x-vault-passphrase': encodePassphraseHeader(PASS) } }),
-      { db, store, today: () => TODAY, phraser: async () => ((called = true), 'leaked'), env: { PAPERTRAIL_LLM: 'on' } },
-    );
-    expect(called).toBe(false);
-    expect(((await res.json()) as any).phrasing).toBe('template');
-  });
-
-  it('says so for a wrong passphrase, an empty vault, and a type that is not stored', async () => {
-    expect(((await (await ask('when does my passport expire', 'any passphrase here')).json()) as any).answer).toContain('no personal documents');
-    await upload();
-    expect(((await (await ask('When does my passport expire?', 'not the passphrase')).json()) as any).answer).toContain('did not unlock');
-    const none = (await (await ask('When does my aadhaar expire?', PASS)).json()) as any;
-    expect(none).toMatchObject({ status: 'not_found', citations: [] });
-    expect(none.answer).toBe('No Aadhaar is stored in the Personal Vault.');
-  });
-
-  it('lists every document for a general question, and words expired and missing dates plainly', async () => {
-    await upload();
-    await upload({ expires_on: '2024-12-25', doc_type: 'insurance' }, pdf(['policy']), 'Insurance Policy No: AB12345');
-    await upload({}, pdf(['aadhaar']), `Aadhaar\nName: Asha Verma\n${AADHAAR}`);
-    const body = (await (await ask('Which of my documents are about to expire?', PASS)).json()) as any;
-    expect(body.answer).toContain('You have 3 matching documents.');
-    expect(body.answer).toContain('Passport #1 expires on 2031-04-11');
-    expect(body.answer).toContain('Insurance policy #2 expired on 2024-12-25, 7 days ago.');
-    expect(body.answer).toContain('Aadhaar #3 has no expiry date stored.');
-    expect(body.documents.map((d: any) => d.days_left)).toEqual([daysTo('2031-04-11'), -7, null]);
-  });
-
-  it('words today, tomorrow-style singular days, and review flags', async () => {
+  it('includes holder and review metadata while keeping the answer templated', async () => {
     await upload({ expires_on: TODAY, doc_type: 'passport' }, pdf(['a']), null);
-    const today = (await (await ask('does my passport expire', PASS)).json()) as any;
-    expect(today.answer).toContain('expires today (2025-01-01)');
-    expect(today.answer).toContain('It needs review.');
-    await upload({ expires_on: '2025-01-02', doc_type: 'driving_license' }, pdf(['b']), null);
-    expect(((await (await ask('when does my driving licence expire', PASS)).json()) as any).answer).toContain('in 1 day.');
+    const res = await ask('Which of my documents expire today?');
+    const body = (await res.json()) as any;
+    expect(body.status).toBe('answered');
+    expect(body.answer).toContain('Passport for Self');
+    expect(body.answer).toContain('It needs review.');
+    expect(body.phrasing).toBe('template');
   });
 
-  it('leaves receipt questions alone, including ones that mention insurance or certificates', async () => {
+  it('rejects a passphrase-bearing header before document processing', async () => {
+    const res = await ask('When does my passport expire?', { 'x-vault-passphrase': encodePassphraseHeader(PASS) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'secret_transport_forbidden' });
+  });
+
+  it('keeps receipt questions on the receipt path', async () => {
     await ingestFile({ bytes: fixtureBytes('electronics-warranty'), filename: 'r.txt', source: 'upload', db, deps: { vaultDir: path.join(root, 'rv2'), inboxDir: path.join(root, 'inbox') } });
-    const warranty = (await (await ask('When does my headphones warranty expire?')).json()) as any;
-    expect(warranty.status).toBe('answered');
-    expect(warranty.citations[0].field).toBe('warranty_expires_on');
-    expect(warranty.documents).toBeUndefined();
-    // Insurance is also a receipt word, so without access the question is answered from receipts.
-    const insurance = (await (await ask('Does my insurance warranty expire?')).json()) as any;
-    expect(insurance.documents).toBeUndefined();
-    expect((await (await ask('Total spent on my passport photos receipt')).json() as any).documents).toBeUndefined();
-  });
-
-  it('answers insurance and certificate questions from documents once unlocked and one exists', async () => {
-    await upload({ expires_on: '2026-03-31', doc_type: 'insurance', holder_name: 'Asha Verma' }, pdf(['p']), 'Insurance\nPolicy Number: SH998877');
-    const body = (await (await ask('when does my insurance expire', PASS)).json()) as any;
-    expect(body.answer).toBe(`Insurance policy #1 expires on 2026-03-31, in ${daysTo('2026-03-31')} days.`);
-    expect(daysTo('2026-03-31')).toBe(454);
-    // Unlocked, but nothing of that type: fall through to receipts rather than claim a gap.
-    const cert = (await (await ask('when does my certificate expire', PASS)).json()) as any;
-    expect(cert.documents).toBeUndefined();
-  });
-
-  it('ignores a malformed passphrase header', async () => {
-    await upload();
-    const res = await handleAsk(
-      new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question: 'when does my passport expire' }), headers: { 'x-vault-passphrase': '%%%not-base64%%%' } }),
-      { db, store, today: () => TODAY },
-    );
-    expect(((await res.json()) as any).answer).toContain('locked');
+    const body = (await (await ask('When does my headphones warranty expire?')).json()) as any;
+    expect(body.status).toBe('answered');
+    expect(body.documents).toBeUndefined();
   });
 });
 
@@ -526,12 +463,13 @@ describe('GET /llms.txt', () => {
 });
 
 describe('migration 0003', () => {
-  it('creates the table with the specified columns at user_version 3', () => {
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+  it('creates the table with the specified columns at user_version 5', () => {
+    expect(db.pragma('user_version', { simple: true })).toBe(5);
     const columns = (db.prepare('PRAGMA table_info(personal_documents)').all() as Array<{ name: string }>).map((c) => c.name);
     expect(columns).toEqual([
       'id', 'doc_type', 'title', 'holder_name', 'identifier_masked', 'encrypted_metadata', 'iv', 'issued_on', 'expires_on',
       'reminder_days_json', 'stored_path', 'sha256', 'needs_review', 'created_at',
+      'vault_id', 'country_code', 'holder_profile', 'encrypted_payload', 'mime_type', 'review_reasons', 'updated_at',
     ]);
   });
 

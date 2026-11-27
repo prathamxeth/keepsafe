@@ -1,0 +1,2 @@
+-- Local SQLite has stored encrypted document blobs on the filesystem. This numbered no-op keeps
+-- the local chain aligned with the D1 logical baseline before the shared vault contract in 0005.

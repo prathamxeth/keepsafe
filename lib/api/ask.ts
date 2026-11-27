@@ -8,7 +8,7 @@ import { ensureCloudDatabase } from '../cloud/bootstrap';
 import { isCloudflareRuntime } from '../db/driver';
 import { MAX_QUESTION_LENGTH } from '../ask/parseQuestion';
 import type { Phraser } from '../ask/types';
-import { answerDocumentQuestion, detectDocumentIntent, readPassphraseHeader } from '../documents/ask';
+import { answerDocumentQuestion, detectDocumentIntent } from '../documents/ask';
 import { localStore, openDocumentStore, type SqlStore } from '../documents/store';
 
 // A strict object: any other key is a bad request. The question is trimmed before its length is
@@ -32,6 +32,7 @@ const json = (body: unknown, status: number): Response => Response.json(body, { 
 /** 200 for `answered` and `not_found` (not found is an answer, not an error). */
 export async function handleAsk(request: Request, deps: AskDeps = {}): Promise<Response> {
   let raw: unknown;
+  if (request.headers.has('x-vault-passphrase') || request.headers.has('x-passphrase')) return json({ error: 'secret_transport_forbidden' }, 400);
   try {
     raw = await request.json();
   } catch {
@@ -48,7 +49,7 @@ export async function handleAsk(request: Request, deps: AskDeps = {}): Promise<R
       const documentAnswer = await answerDocumentQuestion(
         deps.store ?? (deps.db ? localStore(deps.db) : await openDocumentStore()),
         parsed.data.question,
-        readPassphraseHeader(request.headers),
+        null,
         today,
       );
       if (documentAnswer !== null) return json(documentAnswer, 200);

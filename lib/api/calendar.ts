@@ -11,6 +11,12 @@ import { localStore, type SqlStore } from '../documents/store';
 export const MAX_BULK_EVENTS = 1000;
 const DEFAULT_ALARM_DAYS = 3;
 const ID_RE = /^[1-9][0-9]{0,15}$/;
+function validHolder(value: string | null): string | undefined {
+  if (value === null) return undefined;
+  if (value === 'Self' || value === 'Spouse' || value === 'Child' || value === 'Parent') return value;
+  return /^Custom:[^\s].{0,98}$/.test(value) ? value : undefined;
+}
+
 
 export interface CalendarDeps {
   db?: Database;
@@ -138,6 +144,9 @@ export async function handleScopedCalendar(request: Request, deps: CalendarDeps 
 
   const db = deps.db ?? getDb();
   const receiptEvents = scope === 'all' ? listDeadlines(db, { from, ...kind.value, limit: MAX_BULK_EVENTS }).map((r) => toEvent(r, alarm.value)) : [];
-  const docs = await documentEvents(deps.store ?? localStore(db), from, alarm.value !== null);
+  const holderParam = params.get('holder');
+  const holder = validHolder(holderParam);
+  if (holderParam !== null && holder === undefined) return invalid();
+  const docs = await documentEvents(deps.store ?? localStore(db), from, alarm.value !== null, holder);
   return calendarResponse(mergeByDate(receiptEvents, docs), scope === 'documents' ? 'papertrail-documents.ics' : 'papertrail-deadlines.ics');
 }

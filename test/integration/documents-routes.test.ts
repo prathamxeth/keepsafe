@@ -60,7 +60,7 @@ describe('/api/documents/[id] and /file', () => {
     let reveal = await import('@/app/api/documents/[id]/route');
     let file = await import('@/app/api/documents/[id]/file/route');
     expect(Object.keys(reveal).sort()).toEqual(['POST', 'runtime']);
-    expect(Object.keys(file).sort()).toEqual(['POST', 'runtime']);
+    expect(Object.keys(file).sort()).toEqual(['GET', 'POST', 'runtime']);
     expect((await reveal.POST(req(), params)).status).toBe(200);
     expect((await file.POST(req(), params)).status).toBe(200);
     expect(seen).toEqual(['reveal:1', 'file:1']);

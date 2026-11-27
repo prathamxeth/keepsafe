@@ -6,12 +6,12 @@
 // identifier (last four only), the issue and expiry dates and the reminder schedule, because the
 // list and the calendar need them. The SHA-256 of the plain file is kept for duplicate detection.
 import { parseDateOnly } from '@/lib/deadlines';
-import { MAX_INGEST_BYTES } from '@/lib/config';
-import { detectType } from '@/lib/extraction/detectType';
+import { parseMrz } from '@/lib/extract/mrz';
 import { extractPersonalDoc, PERSONAL_DOC_TYPES, type PersonalDocExtraction } from '@/lib/extract/personalDoc';
 import { isAcceptablePassphrase, openFile, openMetadata, sealDocument, VaultDecryptError } from '@/lib/security/vaultCrypto';
 import { discardEncryptedBlob, exceedsBlobLimit, readEncryptedBlob, sha256Hex, writeEncryptedBlob } from './blob';
 import type { SqlStore } from './store';
+import { MAX_RAW_UPLOAD_BYTES, validateDocumentFile } from './fileValidation';
 import {
   DEFAULT_REMINDER_DAYS,
   DOC_TYPE_LABELS,
@@ -23,13 +23,14 @@ import {
 } from './types';
 
 const SUMMARY_COLUMNS =
-  'id, doc_type, title, holder_name, identifier_masked, issued_on, expires_on, reminder_days_json, needs_review, created_at';
+  'id, doc_type, title, holder_name, holder_profile, identifier_masked, issued_on, expires_on, reminder_days_json, needs_review, created_at';
 
 interface RawSummary {
   id: number;
   doc_type: PersonalDocType;
   title: string;
   holder_name: string | null;
+  holder_profile: import('./types').HolderProfile;
   identifier_masked: string | null;
   issued_on: string | null;
   expires_on: string | null;
@@ -43,8 +44,8 @@ function summary(row: RawSummary): PersonalDocumentSummary {
   return { ...rest, reminder_days: parseReminderDays(reminder_days_json), needs_review: needs_review === 1 };
 }
 
-export async function listDocuments(store: SqlStore): Promise<PersonalDocumentSummary[]> {
-  return (await store.all<RawSummary>(`SELECT ${SUMMARY_COLUMNS} FROM personal_documents ORDER BY id DESC`)).map(summary);
+export async function listDocuments(store: SqlStore, holder?: string): Promise<PersonalDocumentSummary[]> {
+  return (await store.all<RawSummary>(`SELECT ${SUMMARY_COLUMNS} FROM personal_documents WHERE (? IS NULL OR holder_profile = ?) ORDER BY id DESC`, [holder ?? null, holder ?? null])).map(summary);
 }
 
 export async function getDocumentSummary(store: SqlStore, id: number): Promise<PersonalDocumentSummary | null> {
@@ -121,8 +122,6 @@ export interface CreateInput {
   overrides?: DocumentOverrides;
 }
 
-const ACCEPTED_FILE_TYPES = new Set(['pdf', 'png', 'jpeg']);
-const MIME: Readonly<Record<string, string>> = { pdf: 'application/pdf', png: 'image/png', jpeg: 'image/jpeg' };
 const reject = (reason: CreateFailure): CreateResult => ({ status: 'rejected', reason });
 const alnum = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -138,9 +137,11 @@ export async function createDocument(store: SqlStore, input: CreateInput): Promi
   const overrides = input.overrides ?? {};
   if (!isAcceptablePassphrase(passphrase)) return reject('invalid_passphrase');
   if (bytes.length === 0) return reject('empty_file');
-  if (bytes.length > MAX_INGEST_BYTES) return reject('file_too_large');
-  const fileType = detectType(bytes);
-  if (!ACCEPTED_FILE_TYPES.has(fileType)) return reject('unsupported_type');
+  if (bytes.length > MAX_RAW_UPLOAD_BYTES) return reject('file_too_large');
+  const validatedFile = validateDocumentFile(bytes);
+  if (!validatedFile.ok) return reject(validatedFile.reason);
+  const fileType = validatedFile.value.extension;
+  const fileMime = validatedFile.value.mimeType;
   if (overrides.doc_type !== undefined && !PERSONAL_DOC_TYPES.includes(overrides.doc_type)) return reject('invalid_doc_type');
 
   for (const d of [overrides.issued_on, overrides.expires_on]) if (d !== undefined && parseDateOnly(d) === null) return reject('invalid_date');
@@ -176,6 +177,7 @@ export async function createDocument(store: SqlStore, input: CreateInput): Promi
   if (overrides.expires_on !== undefined) reasons = reasons.filter((r) => !DATE_REASONS.includes(r));
   const needsReview = reasons.length > 0;
 
+  const mrz = input.text === null ? null : parseMrz(input.text, { referenceDate: overrides.issued_on ?? new Date().toISOString().slice(0, 10) });
   const metadata = {
     schema: 1,
     identifier: read.identifier,
@@ -184,7 +186,7 @@ export async function createDocument(store: SqlStore, input: CreateInput): Promi
     address: read.address,
     notes: overrides.notes?.trim() || null,
     filename: input.filename.slice(0, 255),
-    mime: MIME[fileType],
+    mime: fileMime,
     review_reasons: reasons,
   };
   const sealed = await sealDocument({ passphrase, metadata, file: bytes });
@@ -306,28 +308,24 @@ export interface ExpiryRow {
   identifier_masked: string | null;
   expires_on: string | null;
   reminder_days: number[];
+  holder_profile: import('./types').HolderProfile;
   needs_review: boolean;
   created_at: string;
 }
-
 type RawExpiry = Omit<ExpiryRow, 'reminder_days' | 'needs_review'> & { reminder_days_json: string; needs_review: number };
 const expiry = (r: RawExpiry): ExpiryRow => ({
-  id: r.id,
-  doc_type: r.doc_type,
-  identifier_masked: r.identifier_masked,
-  expires_on: r.expires_on,
-  reminder_days: parseReminderDays(r.reminder_days_json),
-  needs_review: r.needs_review === 1,
-  created_at: r.created_at,
+  id: r.id, doc_type: r.doc_type, identifier_masked: r.identifier_masked, expires_on: r.expires_on,
+  reminder_days: parseReminderDays(r.reminder_days_json), holder_profile: r.holder_profile,
+  needs_review: r.needs_review === 1, created_at: r.created_at,
 });
-const EXPIRY_COLUMNS = 'id, doc_type, identifier_masked, expires_on, reminder_days_json, needs_review, created_at';
+const EXPIRY_COLUMNS = 'id, doc_type, identifier_masked, expires_on, reminder_days_json, holder_profile, needs_review, created_at';
 
 /** Documents expiring on or after `from`, soonest first. Free-text columns are not selected. */
-export async function listUpcomingExpiries(store: SqlStore, from: string, limit = 1000): Promise<ExpiryRow[]> {
+export async function listUpcomingExpiries(store: SqlStore, from: string, limit = 1000, holder?: string): Promise<ExpiryRow[]> {
   if (parseDateOnly(from) === null) throw new RangeError(`from must be a real YYYY-MM-DD date, got ${from}`);
   const rows = await store.all<RawExpiry>(
-    `SELECT ${EXPIRY_COLUMNS} FROM personal_documents WHERE expires_on IS NOT NULL AND expires_on >= ? ORDER BY expires_on, id LIMIT ?`,
-    [from, limit],
+    `SELECT ${EXPIRY_COLUMNS} FROM personal_documents WHERE expires_on IS NOT NULL AND expires_on >= ? AND (? IS NULL OR holder_profile = ?) ORDER BY expires_on, id LIMIT ?`,
+    [from, holder ?? null, holder ?? null, limit],
   );
   return rows.map(expiry);
 }

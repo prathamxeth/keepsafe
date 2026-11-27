@@ -5,6 +5,10 @@
 // `X-Vault-Passphrase` header as base64 (list). It is never put in a URL, never logged, and never
 // echoed back. Every response is `Cache-Control: no-store`.
 import { z } from 'zod';
+import { MAX_ENCRYPTED_PAYLOAD_BYTES, MAX_RAW_UPLOAD_BYTES } from '../documents/fileValidation';
+import { listCountryCodes } from '../countries/registry';
+import { normalizeHolderProfile } from '../documents/domain';
+import { sha256Hex } from '../documents/blob';
 import { readDocumentText } from '../documents/readText';
 import { readPassphraseHeader } from '../documents/ask';
 import {
@@ -49,7 +53,12 @@ async function passphraseFromJson(request: Request): Promise<string | null> {
 
 /** GET /api/documents/unlock: whether a passphrase has been set yet. */
 export async function handleVaultStatus(deps: DocumentDeps = {}): Promise<Response> {
-  return json({ initialized: await isVaultInitialized(await storeOf(deps)) }, 200);
+  const store = await storeOf(deps);
+  try {
+    const envelope = await store.first<Record<string, unknown>>('SELECT vault_id, crypto_version, kdf, iterations, salt_b64, wrap_iv_b64, wrapped_dek_b64, canary_iv_b64, canary_b64, created_at, updated_at FROM vault_envelopes LIMIT 1');
+    if (envelope !== null) return json({ initialized: true, envelope }, 200);
+  } catch { /* A pre-Wave-3 database has no envelope table; report its safe empty state. */ }
+  return json({ initialized: await isVaultInitialized(store) }, 200);
 }
 
 /** POST /api/documents/unlock {passphrase}: 200 when it opens the vault, or the vault is still empty. */
@@ -72,7 +81,10 @@ export async function handleListDocuments(request: Request, deps: DocumentDeps =
   const check = await checkVaultPassphrase(store, passphrase);
   if (check === 'invalid') return badPassphrase();
   if (check === 'wrong') return wrong();
-  return json({ initialized: check === 'ok', documents: check === 'ok' ? await listDocuments(store) : [] }, 200);
+  const holderParam = new URL(request.url).searchParams.get('holder');
+  const holder = holderParam === null ? undefined : normalizeHolderProfile(holderParam);
+  if (holderParam !== null && holder === null) return invalid();
+  return json({ initialized: check === 'ok', documents: check === 'ok' ? await listDocuments(store, holder ?? undefined) : [] }, 200);
 }
 
 const field = (form: FormData, name: string): string | undefined => {
@@ -116,10 +128,40 @@ const REJECT_STATUS: Readonly<Record<string, number>> = {
   unsupported_type: 415,
 };
 
-/** POST /api/documents (multipart: file, passphrase, optional overrides). */
+const EncryptedDocumentBody = z.strictObject({
+  vault_id: z.string().min(1).max(128), country_code: z.string().regex(/^[A-Z]{2}$/),
+  doc_type: z.string().min(1).max(64), holder_profile: z.string().min(1).max(108), holder_name: z.string().max(200).nullable(),
+  title: z.string().min(1).max(200).optional(), identifier_masked: z.string().max(40), encrypted_payload: z.string(), iv: z.string(),
+  mime_type: z.enum(['application/pdf', 'image/png', 'image/jpeg']), issued_on: z.string().nullable(), expires_on: z.string().nullable(),
+  reminder_days: z.array(z.number().int().min(0).max(365)).max(8), needs_review: z.boolean(), review_reasons: z.array(z.string()).max(20),
+});
+function decodeBase64(value: string): Uint8Array | null { try { if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 !== 0) return null; const binary = atob(value); return Uint8Array.from(binary, (c) => c.charCodeAt(0)); } catch { return null; } }
+
+/** JSON encrypted-payload contract used by the browser vault. It never accepts a passphrase or raw file. */
+export async function handleCreateEncryptedDocument(request: Request, deps: DocumentDeps = {}): Promise<Response> {
+  const cross = rejectCrossOrigin(request); if (cross !== null) return cross;
+  let raw: unknown; try { raw = await request.json(); } catch { return invalid(); }
+  const parsed = EncryptedDocumentBody.safeParse(raw); if (!parsed.success) return invalid();
+  const body = parsed.data; if (!listCountryCodes().includes(body.country_code)) return invalid(); const holder = normalizeHolderProfile(body.holder_profile);
+  if (holder === null || /\d{5}/.test(body.identifier_masked)) return invalid();
+  const payload = decodeBase64(body.encrypted_payload); const iv = decodeBase64(body.iv);
+  if (payload === null || iv === null || iv.length !== 12 || payload.length < 28 || payload.length > MAX_ENCRYPTED_PAYLOAD_BYTES || payload.length - 28 > MAX_RAW_UPLOAD_BYTES) return json({ error: 'invalid_payload' }, 400);
+  for (const date of [body.issued_on, body.expires_on]) if (date !== null && parseDateOnly(date) === null) return invalid();
+  const store = await storeOf(deps); const sha = await sha256Hex(payload);
+  const existing = await store.first<{ id: number }>('SELECT id FROM personal_documents WHERE sha256 = ?', [sha]);
+  if (existing !== null) return json({ status: 'duplicate', id: existing.id }, 200);
+  const inserted = await store.run(`INSERT INTO personal_documents
+    (vault_id, country_code, doc_type, title, holder_name, holder_profile, identifier_masked, encrypted_metadata, encrypted_payload, iv, mime_type, issued_on, expires_on, reminder_days_json, stored_path, sha256, needs_review, review_reasons)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [body.vault_id, body.country_code, body.doc_type, body.title ?? body.doc_type, body.holder_name, holder, body.identifier_masked, '{}', payload, btoa(String.fromCharCode(...iv)), body.mime_type, body.issued_on, body.expires_on, JSON.stringify(body.reminder_days), 'encrypted-payload', sha, body.needs_review ? 1 : 0, JSON.stringify(body.review_reasons)]);
+  return json({ status: body.needs_review ? 'needs_review' : 'created', id: inserted.lastId, review_reasons: body.review_reasons }, 201);
+}
+
+
 export async function handleCreateDocument(request: Request, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  if ((request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return handleCreateEncryptedDocument(request, deps);
   if (!/^multipart\/form-data\s*;/i.test(request.headers.get('content-type') ?? '')) return invalid();
   let form: FormData;
   try {
@@ -158,7 +200,16 @@ export async function handleRevealDocument(request: Request, idParam: string, de
   return json({ error: 'not_found' }, 404);
 }
 
-/** A file name that is safe inside a Content-Disposition header. */
+/** GET /api/documents/[id]/file: returns ciphertext only; decryption remains client-side. */
+export async function handleEncryptedDocumentFile(request: Request, idParam: string, deps: DocumentDeps = {}): Promise<Response> {
+  const cross = rejectCrossOrigin(request); if (cross !== null) return cross;
+  if (!ID_RE.test(idParam)) return invalid();
+  const row = await (await storeOf(deps)).first<{ encrypted_payload: Uint8Array | Buffer; mime_type: string }>('SELECT encrypted_payload, mime_type FROM personal_documents WHERE id = ?', [Number(idParam)]);
+  if (row === null || row.encrypted_payload === null) return json({ error: 'not_found' }, 404);
+  return new Response(row.encrypted_payload as unknown as BodyInit, { status: 200, headers: { 'Content-Type': row.mime_type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+
+
 export function safeDownloadName(name: string): string {
   const cleaned = name.replace(/[^A-Za-z0-9._ -]/g, '_').replace(/^\.+/, '').slice(0, 100).trim();
   return cleaned === '' ? 'document' : cleaned;

@@ -10,7 +10,7 @@
 import { daysBetween, type DateOnly } from '@/lib/deadlines';
 import { parseQuestion } from '@/lib/ask/parseQuestion';
 import type { AskResponse, DocumentCitation } from '@/lib/ask/types';
-import { checkVaultPassphrase, listForAnswers, type ExpiryRow } from './service';
+import { listForAnswers, type ExpiryRow } from './service';
 import type { SqlStore } from './store';
 import { DOC_TYPE_LABELS, type PersonalDocType } from './types';
 
@@ -55,13 +55,14 @@ export function detectDocumentIntent(question: string): DocumentIntent | null {
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function describe(row: ExpiryRow, today: DateOnly): { text: string; days: number | null } {
-  const label = `${DOC_TYPE_LABELS[row.doc_type]} #${row.id}`;
+  const label = `${DOC_TYPE_LABELS[row.doc_type]} for ${row.holder_profile}`;
+  const masked = row.identifier_masked === null ? '' : ` (${row.identifier_masked})`;
   const review = row.needs_review ? ' It needs review.' : '';
-  if (row.expires_on === null) return { text: `${label} has no expiry date stored.${review}`, days: null };
+  if (row.expires_on === null) return { text: `${label}${masked} has no expiry date stored.${review}`, days: null };
   const days = daysBetween(today, row.expires_on);
-  if (days === 0) return { text: `${label} expires today (${row.expires_on}).${review}`, days };
-  if (days > 0) return { text: `${label} expires on ${row.expires_on}, in ${plural(days, 'day')}.${review}`, days };
-  return { text: `${label} expired on ${row.expires_on}, ${plural(-days, 'day')} ago.${review}`, days };
+  if (days === 0) return { text: `${label}${masked} expires today (${row.expires_on}).${review}`, days };
+  if (days > 0) return { text: `${label}${masked} expires on ${row.expires_on}, in ${plural(days, 'day')}.${review}`, days };
+  return { text: `${label}${masked} expired on ${row.expires_on}, ${plural(-days, 'day')} ago.${review}`, days };
 }
 
 function reply(question: string, today: DateOnly, answer: string, status: AskResponse['status'], documents: DocumentCitation[] = []): AskResponse {
@@ -86,17 +87,9 @@ export async function answerDocumentQuestion(
   passphrase: string | null,
   today: DateOnly,
 ): Promise<AskResponse | null> {
+  void passphrase;
   const intent = detectDocumentIntent(question);
   if (intent === null) return null;
-
-  const check = passphrase === null ? 'invalid' : await checkVaultPassphrase(store, passphrase);
-  if (check !== 'ok') {
-    // "insurance" and "certificate" are also words on receipts, so without access they fall through.
-    if (!intent.strong) return null;
-    if (check === 'wrong') return reply(question, today, 'That passphrase did not unlock the Personal Vault.', 'not_found');
-    if (check === 'empty') return reply(question, today, 'There are no personal documents in the Personal Vault.', 'not_found');
-    return reply(question, today, 'The Personal Vault is locked. Unlock it with your passphrase to ask about personal documents.', 'not_found');
-  }
 
   const all = await listForAnswers(store);
   const matches = intent.all ? all : all.filter((d) => intent.types.includes(d.doc_type));

@@ -105,6 +105,7 @@ export interface PersonalDocumentSummary {
   identifier_masked: string | null;
   issued_on: string | null;
   expires_on: string | null;
+  holder_profile: import('./types').HolderProfile;
   reminder_days: number[];
   needs_review: boolean;
   created_at: string;

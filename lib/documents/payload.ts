@@ -1,0 +1,3 @@
+import { isSensitivePayload, serializeSensitivePayload, type SensitiveDocumentPayload } from './domain';
+export function encodeSensitivePayload(payload: SensitiveDocumentPayload): string { const bytes = serializeSensitivePayload(payload); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
+export function decodeSensitivePayload(encoded: string): SensitiveDocumentPayload | null { try { const binary = atob(encoded); const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0)); const value: unknown = JSON.parse(new TextDecoder().decode(bytes)); return isSensitivePayload(value) ? value : null; } catch { return null } }

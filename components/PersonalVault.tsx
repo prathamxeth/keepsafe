@@ -4,8 +4,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Badge, Button, Glass, Input } from 'open-glass-ui';
 import { CalendarPlus, Download, Eye, EyeOff, FileKey, IdCard, KeyRound, Lock, LoaderCircle, ShieldCheck, TriangleAlert, Upload } from 'lucide-react';
 import { DOC_TYPE_LABELS, REVIEW_LABELS, type PersonalDocumentDetails, type PersonalDocumentSummary } from '@/lib/documents/types';
-import { encodePassphraseHeader } from '@/lib/documents/passphraseHeader';
+import { validateDocumentFile, MAX_RAW_UPLOAD_BYTES } from '@/lib/documents/fileValidation';
+import { serializeSensitivePayload } from '@/lib/documents/domain';
+import { encryptPayload, toBase64 } from '@/lib/security/vaultCrypto';
 import { PERSONAL_DOC_TYPES, type PersonalDocType } from '@/lib/extract/personalDoc';
+import { listCountryCodes } from '@/lib/countries/registry';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { AUTO_LOCK_MS } from '@/lib/documents/types';
 import { TONE_CLASSES, TONE_NAMES } from './CountdownBadge';
@@ -14,7 +17,7 @@ import { formatDate } from './format';
 import { useVaultUnlocked } from './useVaultSession';
 import { VaultUnlockModal } from './VaultUnlockModal';
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = MAX_RAW_UPLOAD_BYTES;
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
 
 const UPLOAD_ERRORS: Readonly<Record<string, string>> = {
@@ -40,18 +43,14 @@ export function PersonalVault() {
   const [docs, setDocs] = useState<PersonalDocumentSummary[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
-
-  const header = useCallback((): Record<string, string> => {
-    const p = vaultSession.getPassphrase();
-    return p === null ? {} : { 'X-Vault-Passphrase': encodePassphraseHeader(p) };
-  }, []);
+  const [holderFilter, setHolderFilter] = useState('');
 
   const load = useCallback(async (): Promise<void> => {
     if (!vaultSession.isUnlocked()) return;
     setLoading(true);
     setListError(null);
     try {
-      const res = await fetch('/api/documents', { headers: header(), cache: 'no-store' });
+      const res = await fetch('/api/documents', { cache: 'no-store' });
       if (res.status === 401) {
         vaultSession.lock();
         return;
@@ -64,7 +63,7 @@ export function PersonalVault() {
     } finally {
       setLoading(false);
     }
-  }, [header]);
+  }, []);
 
   // Unlocking loads the list. Locking, by hand or by the 15-minute timer, drops everything decrypted.
   useEffect(() => {
@@ -74,6 +73,7 @@ export function PersonalVault() {
 
   // Any use of the panel counts as activity and restarts the auto-lock clock.
   const touch = (): void => vaultSession.touch();
+  const visibleDocs = docs === null ? null : docs.filter((doc) => holderFilter === '' || doc.holder_profile === holderFilter);
 
   if (!unlocked) {
     return (
@@ -120,6 +120,14 @@ export function PersonalVault() {
       </div>
       <p className="px-1 text-xs text-[#5B6E87]">Locks itself after {AUTO_LOCK_MS / 60_000} minutes without use. The passphrase is kept in this tab&apos;s memory only.</p>
 
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <label className="text-xs text-[#5B6E87]" htmlFor="holder-filter">Holder</label>
+        <select id="holder-filter" value={holderFilter} onChange={(e) => setHolderFilter(e.target.value)} className="ogui-input rounded-xl py-1.5 text-xs">
+          <option value="">All holders</option><option value="Self">Self</option><option value="Spouse">Spouse</option><option value="Child">Child</option><option value="Parent">Parent</option>
+        </select>
+        <span className="text-xs text-[#5B6E87]">{listCountryCodes().length} countries available</span>
+      </div>
+
       <AddDocument onAdded={load} />
 
       {listError !== null && (
@@ -133,14 +141,14 @@ export function PersonalVault() {
           <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
           Loading documents
         </p>
-      ) : docs.length === 0 ? (
+      ) : visibleDocs !== null && visibleDocs.length === 0 ? (
         <Glass className="panel p-8 text-center">
-          <p className="text-sm text-[#334A66]">No personal documents yet.</p>
+          <p className="text-sm text-[#334A66]">No personal documents match this holder.</p>
           <p className="mt-1 text-xs text-[#5B6E87]">Add a passport, licence, PAN, Aadhaar or insurance policy above.</p>
         </Glass>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
-          {docs.map((d) => (
+          {visibleDocs?.map((d) => (
             <li key={d.id}>
               <DocumentCard doc={d} />
             </li>
@@ -159,44 +167,38 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (busy) return;
-    const passphrase = vaultSession.getPassphrase();
     const data = new FormData(event.currentTarget);
     const file = data.get('file');
-    if (passphrase === null || !(file instanceof File) || file.size === 0) {
-      setNotice({ tone: 'error', text: 'Choose a PDF, PNG or JPEG file.' });
+    const dek = vaultSession.getDek();
+    if (dek === null || !(file instanceof File) || file.size === 0) {
+      setNotice({ tone: 'error', text: 'Unlock the browser vault and choose a PDF, PNG or JPEG file.' });
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setNotice({ tone: 'error', text: 'The file is larger than 10 MB.' });
-      return;
-    }
-    // Empty optional fields are not sent, so the server reads them from the document instead.
-    for (const [key, value] of [...data.entries()]) if (typeof value === 'string' && value.trim() === '') data.delete(key);
-    data.set('passphrase', passphrase);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const validation = validateDocumentFile(bytes);
+    if (!validation.ok) { setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The file is larger than 1,468,006 bytes.' : 'Only PDF, PNG and JPEG files identified by magic bytes are accepted.' }); return; }
+    if (bytes.length > MAX_UPLOAD_BYTES) { setNotice({ tone: 'error', text: 'The file is larger than 1,468,006 bytes.' }); return; }
+    const docType = String(data.get('doc_type') ?? 'other') === 'auto' ? 'other' : String(data.get('doc_type'));
+    const expires = String(data.get('expires_on') ?? '').trim() || null;
+    const reminders = String(data.get('reminder_days') ?? '90,30,7').split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x));
+    const plaintext = serializeSensitivePayload({ version: 1, identifier: null, identifierValid: null, dateOfBirth: null, address: null, notes: null, originalFilename: null, mrz: null, bytes: toBase64(bytes) });
+    const encrypted = await encryptPayload(dek, plaintext, new TextEncoder().encode(JSON.stringify({ vaultId: 'default', purpose: 'document' })));
+    plaintext.fill(0); bytes.fill(0);
+    const country = String(data.get('country_code') ?? 'IN');
+    const bodyInput = { vault_id: 'default', country_code: country, doc_type: docType, title: String(data.get('title') ?? '').trim() || undefined, holder_profile: 'Self', holder_name: null, identifier_masked: '[REDACTED]', encrypted_payload: toBase64(encrypted.ciphertext), iv: toBase64(encrypted.iv), mime_type: validation.value.mimeType, issued_on: null, expires_on: expires, reminder_days: reminders, needs_review: expires === null, review_reasons: expires === null ? ['missing_expiry'] : [] };
     setBusy(true);
     setNotice(null);
     try {
-      const res = await fetch('/api/documents', { method: 'POST', body: data });
+      const res = await fetch('/api/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyInput) });
       const body = (await res.json().catch(() => null)) as { status?: string; reason?: string; review_reasons?: Array<keyof typeof REVIEW_LABELS> } | null;
-      if (res.status === 401) {
-        vaultSession.lock();
-        return;
-      }
-      if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added and encrypted.' });
-      else if (body?.status === 'needs_review') {
-        const why = (body.review_reasons ?? []).map((r) => REVIEW_LABELS[r]).filter(Boolean).join('. ');
-        setNotice({ tone: 'review', text: `Added and encrypted, but it needs review. ${why}.` });
-      } else if (body?.status === 'duplicate') setNotice({ tone: 'review', text: 'This file is already in the vault.' });
+      if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added and encrypted in the browser.' });
+      else if (body?.status === 'needs_review') setNotice({ tone: 'review', text: 'Added and encrypted, but it needs review.' });
+      else if (body?.status === 'duplicate') setNotice({ tone: 'review', text: 'This file is already in the vault.' });
       else setNotice({ tone: 'error', text: UPLOAD_ERRORS[body?.reason ?? ''] ?? 'The document could not be added.' });
-      if (res.ok) {
-        form.current?.reset();
-        await onAdded();
-      }
+      if (res.ok) { form.current?.reset(); await onAdded(); }
     } catch {
       setNotice({ tone: 'error', text: 'Could not reach the vault. Is PaperTrail still running?' });
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
 
   const field = 'block text-xs font-medium text-[#334A66]';
@@ -211,6 +213,12 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
         <label className={`${field} sm:col-span-2`} htmlFor="doc-file">
           File (PDF, PNG or JPEG)
           <Input id="doc-file" name="file" type="file" accept={ACCEPT} required className={input} />
+        </label>
+        <label className={field} htmlFor="doc-country">
+          Country
+          <select id="doc-country" name="country_code" defaultValue="IN" className="ogui-input !mt-1 !w-full !rounded-xl !py-2 !text-sm">
+            {listCountryCodes().map((code) => <option key={code} value={code}>{code}</option>)}
+          </select>
         </label>
         <label className={field} htmlFor="doc-type">
           Type

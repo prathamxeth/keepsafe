@@ -164,7 +164,7 @@ describe('Cloudflare D1 query adapter', () => {
 describe('Cloudflare demo mode and migrations', () => {
   it('registers four D1 migration files including vault_blobs and personal_docs', () => {
     expect(CLOUDFLARE_MIGRATIONS_DIR).toBe('migrations/d1');
-    expect(CLOUDFLARE_MIGRATIONS).toEqual(['0001_init.sql', '0002_recurring.sql', '0003_vault_blobs.sql', '0004_personal_docs.sql']);
+    expect(CLOUDFLARE_MIGRATIONS).toEqual(['0001_init.sql', '0002_recurring.sql', '0003_vault_blobs.sql', '0004_personal_docs.sql', '0005_personal_document_vault.sql']);
   });
 
   it('seeds the four sample receipts via R2 when VAULT_BUCKET is present', async () => {

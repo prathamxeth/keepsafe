@@ -42,9 +42,9 @@ function insertReceipt(db: Database.Database, over: Record<string, unknown> = {}
 }
 
 describe('createDb', () => {
-  it('creates the schema in :memory: with user_version 3 and no rows', () => {
+  it('creates the schema in :memory: with user_version 5 and no rows', () => {
     const db = createDb(':memory:');
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    expect(db.pragma('user_version', { simple: true })).toBe(5);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(db.pragma('busy_timeout', { simple: true })).toBe(5000);
     expect(db.pragma('synchronous', { simple: true })).toBe(1); // NORMAL
@@ -53,7 +53,7 @@ describe('createDb', () => {
       .all()
       .map((r) => (r as { name: string }).name)
       .sort();
-    expect(names).toEqual(['alerts', 'line_items', 'personal_documents', 'receipts', 'v_receipt_balance']);
+    expect(names).toEqual(['alerts', 'line_items', 'personal_documents', 'receipts', 'v_receipt_balance', 'vault_envelopes']);
     expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()).toEqual({ n: 0 });
     db.close();
   });
@@ -65,7 +65,7 @@ describe('createDb', () => {
     db.close();
     // Reopening applies no migration and keeps the version.
     const again = createDb(file);
-    expect(again.pragma('user_version', { simple: true })).toBe(3);
+    expect(again.pragma('user_version', { simple: true })).toBe(5);
     again.close();
   });
 });
@@ -73,8 +73,8 @@ describe('createDb', () => {
 describe('migrate', () => {
   it('is idempotent', () => {
     const db = createDb(':memory:');
-    expect(migrate(db)).toBe(3);
-    expect(migrate(db)).toBe(3);
+    expect(migrate(db)).toBe(5);
+    expect(migrate(db)).toBe(5);
     db.close();
   });
 

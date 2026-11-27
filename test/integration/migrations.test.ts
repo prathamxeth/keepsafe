@@ -59,7 +59,7 @@ function count(table: string, where = '1=1', ...params: unknown[]): number {
 
 describe('freshDb()', () => {
   it('returns a migrated, unseeded database with foreign keys on', () => {
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    expect(db.pragma('user_version', { simple: true })).toBe(5);
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(count('receipts')).toBe(0);
     expect(count('line_items')).toBe(0);

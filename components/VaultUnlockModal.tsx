@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Button, Glass, Input } from 'open-glass-ui';
 import { KeyRound, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { AUTO_LOCK_MS } from '@/lib/documents/types';
-import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
+import { createVaultEnvelope, isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
 
 type Setup = 'checking' | 'create' | 'unlock';
@@ -74,17 +74,11 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/documents/unlock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passphrase }),
-      });
-      if (res.ok) {
-        vaultSession.unlock(passphrase);
-        onClose();
-        return;
-      }
-      setError(res.status === 401 ? 'That passphrase does not open the vault.' : 'The passphrase could not be checked.');
+      const created = await createVaultEnvelope(passphrase, 'default', new Date().toISOString());
+      vaultSession.unlock(passphrase, { dek: created.dek });
+      setPassphrase(''); setConfirm('');
+      onClose();
+      return;
     } catch {
       setError('Could not reach the vault. Is PaperTrail still running?');
     } finally {

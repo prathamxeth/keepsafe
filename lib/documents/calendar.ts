@@ -33,7 +33,7 @@ export function toDocumentEvent(row: ExpiryRow, withAlarms: boolean): DocumentIc
     documentId: row.id,
     date: row.expires_on,
     summary: `${label} expires${row.identifier_masked !== null ? ` (${row.identifier_masked})` : ''}`,
-    description: `Personal document #${row.id}.${row.needs_review ? ' Its details need review in PaperTrail.' : ''}`,
+    description: `Personal document for ${row.holder_profile}.${row.needs_review ? ' Its details need review in PaperTrail.' : ''}`,
     dtstamp: toDtstamp(row.created_at),
     reminderDays: withAlarms ? row.reminder_days : [],
     label,
@@ -41,8 +41,8 @@ export function toDocumentEvent(row: ExpiryRow, withAlarms: boolean): DocumentIc
 }
 
 /** Events for the documents that expire on or after `from`. `withAlarms` is false for `alarm=none`. */
-export async function documentEvents(store: SqlStore, from: DateOnly, withAlarms: boolean): Promise<DocumentIcsEvent[]> {
-  return (await listUpcomingExpiries(store, from)).map((row) => toDocumentEvent(row, withAlarms));
+export async function documentEvents(store: SqlStore, from: DateOnly, withAlarms: boolean, holder?: string): Promise<DocumentIcsEvent[]> {
+  return (await listUpcomingExpiries(store, from, 1000, holder)).map((row) => toDocumentEvent(row, withAlarms));
 }
 
 const eventDate = (e: IcsEvent | DocumentIcsEvent): string => e.date;

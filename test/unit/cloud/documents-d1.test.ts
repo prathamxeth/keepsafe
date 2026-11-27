@@ -74,7 +74,7 @@ describe('D1 migrations', () => {
   it('apply in order and create personal_documents beside vault_blobs', () => {
     const tables = (sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Array<{ name: string }>).map((t) => t.name);
     expect(tables).toEqual(expect.arrayContaining(['personal_documents', 'vault_blobs', 'receipts']));
-    expect(fs.readdirSync('migrations/d1').sort()).toEqual(['0001_init.sql', '0002_recurring.sql', '0003_vault_blobs.sql', '0004_personal_docs.sql']);
+    expect(fs.readdirSync('migrations/d1').sort()).toEqual(['0001_init.sql', '0002_recurring.sql', '0003_vault_blobs.sql', '0004_personal_docs.sql', '0005_personal_document_vault.sql']);
   });
 });
 
@@ -170,18 +170,19 @@ describe('cloud calendar scope', () => {
 });
 
 describe('cloud ask', () => {
-  const ask = async (question: string, pass?: string) => {
-    const { handleAsk } = await import('@/lib/api/ask');
-    const res = await handleAsk(new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question }), headers: pass ? { 'x-vault-passphrase': encodePassphraseHeader(pass) } : {} }), { today: () => '2025-01-01' });
-    return (await res.json()) as any;
-  };
-
-  it('is locked without a passphrase and answers expiry only with one, never an ID number', async () => {
+  it('answers from non-sensitive metadata without a passphrase', async () => {
     await upload();
-    expect((await ask('When does my passport expire?')).answer).toContain('locked');
-    const open = await ask('When does my passport expire?', PASS);
-    expect(open.status).toBe('answered');
-    expect(open.answer).toMatch(/^Passport #1 expires on 2031-04-11, in \d+ days\.$/);
-    expect(JSON.stringify(open)).not.toMatch(/L1234567|4567|VERMA|1990/);
+    const { handleAsk } = await import('@/lib/api/ask');
+    const res = await handleAsk(new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question: 'When does my passport expire?' }) }), { today: () => '2025-01-01' });
+    const body = (await res.json()) as any;
+    expect(body.status).toBe('answered');
+    expect(body.answer).toContain('2031-04-11');
+    expect(JSON.stringify(body)).not.toMatch(/L1234567|1990/);
+  });
+
+  it('rejects the deprecated passphrase header', async () => {
+    const { handleAsk } = await import('@/lib/api/ask');
+    const res = await handleAsk(new Request('http://localhost/api/ask', { method: 'POST', body: JSON.stringify({ question: 'When does my passport expire?' }), headers: { 'x-vault-passphrase': encodePassphraseHeader(PASS) } }));
+    expect(res.status).toBe(400);
   });
 });

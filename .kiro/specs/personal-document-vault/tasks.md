@@ -56,14 +56,14 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
 
 ## Wave 2: ICAO MRZ & 22-Country Registry
 
-- [-] 2.1 Implement the TD1, TD2, and TD3 MRZ parser
+- [x] 2.1 Implement the TD1, TD2, and TD3 MRZ parser
   - Create or replace `lib/extract/mrz.ts` with the exact public types and pure functions from the design for TD1 (3x30), TD2 (2x36), and TD3 (2x44).
   - Implement ICAO 7-3-1 character values, repeating weights, document-number/date/composite checks, deterministic two-digit date resolution using the supplied reference date, exact field offsets, allowed-character validation, and null-plus-review behavior for unreadable or invalid fields.
   - Implement `normalizePortraitMrz` so transposition/rotation is accepted only with unique structural evidence; ambiguous or unsupported orientation returns affected fields as null with `ambiguous_orientation`.
   - _Design: Components and Interfaces > MRZ parser; MRZ layouts; Error Handling > MRZ invalidity and ambiguous portrait orientation._
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8_
 
-- [ ] 2.2 Implement the immutable declarative registry for all 22 country codes
+- [x] 2.2 Implement the immutable declarative registry for all 22 country codes
   - Create or replace `lib/countries/registry.ts` with typed immutable `CountryDocSpec`, `IdentifierRule`, `registerCountry`, lookup, listing, and normalization APIs.
   - Declare exactly `IN`, `US`, `GB`, `CA`, `AU`, `DE`, `FR`, `AE`, `SG`, `JP`, `KR`, `NL`, `BR`, `MX`, `ZA`, `SA`, `IT`, `ES`, `CH`, `NZ`, `MY`, and `ID`, with passport, national ID, tax ID, driver’s licence/license, and residence-permit entries where applicable and explicit `not_universal`/`unavailable` states where a universal format is not claimed.
   - Implement pure Luhn, Verhoeff, Modulo-11, ICAO 7-3-1, Spanish DNI/NIE, and Dutch 11-proef validators, plus declared normalization, patterns, length bounds, character constraints, and applicability for every registered specification.
@@ -71,18 +71,18 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
   - _Design: Components and Interfaces > Declarative country registry; Error Handling > Country validator failure._
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10_
 
-- [ ] 2.3 Add deterministic MRZ example coverage
+- [x] 2.3 Add deterministic MRZ example coverage
   - Create `test/unit/extract/mrz.test.ts` with known-valid TD1, TD2, and TD3 layouts, exact field offsets, each applicable check digit, composite failures, invalid dates, missing fields, portrait transformations, ambiguous transformations, and no invented values.
   - Assert that invalid identifiers never become plaintext output and that every review reason is stable and serializable.
   - _Design: Components and Interfaces > MRZ parser; Testing Strategy > Pure unit and property tests._
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8_
 
-- [ ] 2.4 Add registry example coverage for country declarations and validators
+- [x] 2.4 Add registry example coverage for country declarations and validators
   - Create `test/unit/countries/registry.test.ts` covering the exact 22-code set, availability semantics, immutable reads, duplicate rejection, masking, normalization, length/character failures, and every checksum algorithm with representative valid and invalid examples.
   - _Design: Components and Interfaces > Declarative country registry; Testing Strategy > Pure unit and property tests._
   - _Requirements: 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10_
 
-- [ ] 2.5 Checkpoint - verify MRZ and registry behavior
+- [x] 2.5 Checkpoint - verify MRZ and registry behavior
   - Confirm `node --version` prints exactly `v22.23.5`.
   - Run `npx tsc --noEmit` and `npx vitest --run`; never use `npm test` without `--run`.
   - _Design: Components and Interfaces > MRZ parser; Components and Interfaces > Declarative country registry; Testing Strategy > Pure unit and property tests._
@@ -90,42 +90,42 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
 
 ## Wave 3: Local SQLite & Cloudflare D1 Migrations + API Routes
 
-- [ ] 3.1 Define shared document domain types, payload serialization, and file validation
+- [x] 3.1 Define shared document domain types, payload serialization, and file validation
   - Create or update `lib/documents/domain.ts`, `lib/documents/types.ts`, `lib/documents/payload.ts`, and `lib/documents/fileValidation.ts` with the shared adapter interfaces, `HolderProfile` normalization, `SensitiveDocumentPayload` serialization, `DocumentBlobMime`, and allow-listed public metadata.
   - Enforce PDF/PNG/JPEG Magic_Bytes independently of filename or declared MIME type, reject empty or unsupported files before encryption, enforce the exact raw limit `MAX_RAW_UPLOAD_BYTES = 1_468_006`, and calculate the encrypted payload budget including the 12-byte IV and 16-byte tag.
   - Keep raw identifiers, date of birth, addresses, notes, original filenames, MRZ details, and original bytes inside the browser-encrypted payload only; keep `identifier_masked` to verified last four characters or `[REDACTED]`.
   - _Design: Components and Interfaces > Sensitive payload format; Components and Interfaces > File validation and optional PDF unlocking; Shared adapter contract; Data Models > Personal document table._
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.6, 6.1, 6.3, 6.4, 6.5, 6.7, 7.3, 7.7_
 
-- [ ] 3.2 Create synchronized local SQLite and D1 migration chains
+- [x] 3.2 Create synchronized local SQLite and D1 migration chains
   - Add or reconcile `migrations/local/0005_personal_document_vault.sql` and `migrations/d1/0005_personal_document_vault.sql` so both create `vault_envelopes`, canonical `personal_documents`, the three expiry/holder indexes, exact constraints, JSON defaults, and foreign keys without copying plaintext identifiers.
   - Update `lib/db/migrate.ts`, `lib/db/cloudMigrations.ts`, and any migration manifest/loader needed to apply the same numbered logical change to Node SQLite and D1 while preserving existing receipt tables and the current local baseline under `lib/db/migrations/` where the repository still uses it.
   - Include migration failure-closed behavior and explicit protection against a schema that is missing encrypted payload, IV, MIME, reminder, holder, review, or envelope constraints.
   - _Design: Data Models > Public vault envelope table; Data Models > Personal document table; Data Models > Migration parity._
   - _Requirements: 6.1, 6.4, 6.7, 7.2, 7.4, 7.5, 7.6_
 
-- [ ] 3.3 Implement local and D1 adapters behind one domain contract
+- [x] 3.3 Implement local and D1 adapters behind one domain contract
   - Create or update `lib/db/localDocumentAdapter.ts`, `lib/db/d1DocumentAdapter.ts`, `lib/documents/store.ts`, and `lib/documents/service.ts` to implement envelope persistence, metadata listing, holder filtering, encrypted blob insertion/retrieval, expiry queries, and calendar input with identical normalized results.
   - Use `better-sqlite3` only through the Node 22 local adapter, use Workers D1 bindings only through the D1 adapter, bind all values, store ciphertext/IV bytes as BLOBs, apply `[90,30,7]` when no reminder schedule is supplied, and never expose raw or decrypted fields.
   - Preserve receipt queries, seed behavior, and existing local-first receipt persistence.
   - _Design: Shared adapter contract; Data Models > Migration parity; Personal document service and routes._
   - _Requirements: 6.1, 6.2, 6.3, 6.5, 6.6, 6.8, 7.1, 7.2, 7.3, 7.6, 7.7_
 
-- [ ] 3.4 Implement encrypted document, envelope, unlock, and blob API contracts
+- [x] 3.4 Implement encrypted document, envelope, unlock, and blob API contracts
   - Update `app/api/documents/route.ts`, `app/api/documents/[id]/route.ts`, and `app/api/documents/[id]/blob/route.ts`; add or update `app/api/documents/envelope/route.ts` and `app/api/documents/unlock/route.ts`; and update `lib/api/documents.ts` as the transport layer.
   - `GET /api/documents` returns only allow-listed metadata and supports exact `holder`; `POST /api/documents` accepts only base64 ciphertext, base64 IV, MIME, vault id, masked identifier, dates, reminders, holder, and review metadata; the envelope route validates version, base64, lengths, KDF parameters, and vault id; unlock returns only the public envelope or `{ initialized: false }`; blob retrieval returns encrypted bytes with `Cache-Control: no-store`.
   - Reject unexpected secret-bearing fields/headers, raw file bytes, raw identifiers, PDF passwords, passphrases, KEKs, and plaintext DEKs before persistence, return structured safe errors, and enforce the encrypted row-size limit.
   - _Design: Personal document service and routes; `GET /api/documents/unlock`; `POST /api/documents/envelope`; `GET/POST /api/documents`; `GET /api/documents/[id]/blob`; Error Handling > Malformed public envelope and unsupported or oversized file._
   - _Requirements: 1.2, 1.3, 1.6, 3.2, 3.3, 3.4, 3.6, 6.1, 6.3, 6.4, 6.7, 7.1, 7.3, 7.7, 10.1, 10.5, 10.6_
 
-- [ ] 3.5 Add required Node 22 and offline D1-compatible integration verification
+- [x] 3.5 Add required Node 22 and offline D1-compatible integration verification
   - Create `test/integration/documents-local.test.ts` using an isolated Node 22 SQLite database and the local migration chain; verify envelope and encrypted-blob persistence, holder filtering, default reminders, size/magic-byte rejection, constraints, receipt preservation, and route response shapes.
   - Create `test/integration/documents-d1.test.ts` and `test/helpers/d1Fixture.ts` using a local D1-compatible fixture or Workers test binding when available; when no D1 binding, credentials, or external network are available, run the same contract against the local fixture and report the external deployment check as unavailable rather than failing the required local suite.
   - Keep these tests secret-free in logs and assert that the two adapters return equivalent metadata and ciphertext bytes.
   - _Design: Testing Strategy > Node 22 integration tests; Testing Strategy > Cloudflare Workers/D1 integration tests; Testing Strategy > Migration parity tests._
   - _Requirements: 3.1, 3.2, 3.3, 3.4, 6.1, 6.3, 6.4, 6.7, 7.2, 7.3, 7.5, 7.6, 7.7, 11.6, 11.7, 11.8_
 
-- [ ] 3.6 Checkpoint - verify storage and API contracts
+- [x] 3.6 Checkpoint - verify storage and API contracts
   - Confirm `node --version` prints exactly `v22.23.5`.
   - Run `npx tsc --noEmit` and `npx vitest --run`; never use `npm test` without `--run`.
   - _Design: Data Models > Migration parity; Personal document service and routes; Testing Strategy > Node 22 integration tests._
@@ -133,27 +133,27 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
 
 ## Wave 4: Multi-Stage `.ics` Reminders & Redacted `/api/ask` Guardrails
 
-- [ ] 4.1 Extend calendar generation for document scopes, holders, and multi-stage alarms
+- [x] 4.1 Extend calendar generation for document scopes, holders, and multi-stage alarms
   - Update `lib/ics/build.ts`, `lib/documents/calendar.ts`, `lib/documents/service.ts`, and `app/api/calendar.ics/route.ts` to parse `scope=all|receipts|documents`, preserve omitted `scope` as `receipts`, and apply an exact normalized `holder` filter to document events.
   - Generate one document event per expiry date with exactly one `VALARM` per configured reminder offset, `TRIGGER:-P{d}D`, the default `[90,30,7]` when absent, and `alarm=none` suppression without changing receipt behavior.
   - Project only document type, holder profile, expiry date, reminder state, and `identifier_masked`; preserve receipt calendar output and headers for `scope=receipts`.
   - _Design: Data Models > Calendar data model; Components and Interfaces > Personal document service and routes; Error Handling > Calendar invalid filter._
   - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 6.3_
 
-- [ ] 4.2 Add metadata-only Document_Ask and `/llms.txt` redaction guardrails
+- [x] 4.2 Add metadata-only Document_Ask and `/llms.txt` redaction guardrails
   - Update `app/api/ask/route.ts`, `lib/ask/answer.ts`, `lib/ask/verify.ts`, `lib/documents/ask.ts`, and `app/llms.txt/route.ts` to recognize document questions, require a verified short-lived opaque client capability for unlocked metadata answers, and return a locked response without document-specific details when unavailable.
   - Remove any `X-Vault-Passphrase` or equivalent server verification flow; reject secret-bearing request fields and headers before parsing or logging; apply a forbidden-token projection check to ask answers and `/llms.txt` output.
   - Keep existing receipt Ask behavior intact and allow only document type, holder, expiry, reminder, review state, and masked identifier in document answers and machine-readable descriptions.
   - _Design: Ask and machine-readable output; Personal document service and routes; Non-negotiable privacy boundary; Error Handling > Ask while locked._
   - _Requirements: 1.2, 1.3, 1.6, 6.4, 8.7, 8.8, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
 
-- [ ] 4.3 Add calendar and ask guardrail integration tests
+- [x] 4.3 Add calendar and ask guardrail integration tests
   - Create `test/integration/document-calendar.test.ts` for omitted/explicit scopes, holder filtering, expiry date filtering, default and custom multi-stage alarms, `alarm=none`, receipt regression, safe projections, and invalid filters.
   - Create `test/integration/document-ask.test.ts` and `test/unit/ask/redaction.test.ts` for unlocked metadata answers, locked responses, secret-bearing request rejection, `/llms.txt` forbidden-token checks, no `X-Vault-Passphrase`, and redacted logs/errors.
   - _Design: Testing Strategy > Pure unit and property tests; Testing Strategy > Logging and fixture safety; Data Models > Calendar data model._
   - _Requirements: 1.2, 1.6, 8.1, 8.2, 8.3, 8.4, 8.5, 8.7, 8.8, 10.2, 10.3, 10.4, 10.5, 10.6, 11.9, 11.10_
 
-- [ ] 4.4 Checkpoint - verify calendar and ask exposure controls
+- [x] 4.4 Checkpoint - verify calendar and ask exposure controls
   - Confirm `node --version` prints exactly `v22.23.5`.
   - Run `npx tsc --noEmit` and `npx vitest --run`; never use `npm test` without `--run`.
   - _Design: Data Models > Calendar data model; Ask and machine-readable output; Testing Strategy > Logging and fixture safety._
