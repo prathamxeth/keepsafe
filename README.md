@@ -58,11 +58,15 @@ a receipt.
 - **Ask My Drawer** answers from stored rows only and cites the exact receipt id and amount for
   every number it states. Estimated deadlines and needs-review receipts are called out in the
   answer.
-- **Background.** The page is a browser window over a sky. Save a sky photo as
-  `public/bg-sky.jpg` to use it. Without one, a gradient sky is drawn and no photo is requested.
-  `npm run dev` shows a new photo at once. `npm start` only serves files that existed when it
-  started, so restart it (no rebuild needed). The colours and sizes are CSS variables in
-  `app/globals.css`.
+- **Background.** `public/bg-sky.jpg` is the whole window: a browser frame with its address bar,
+  over a sky. It is painted once, on `<body>`, with `background-size: cover` and
+  `background-position: center top`. The dashboard is not a second window. It scrolls inside the
+  blank pane of that picture, below the address bar. `app/globals.css` holds the picture's size and
+  the pane's edges in the picture's own pixels (`--bg-w`, `--bg-h`, `--pane-x0`, `--pane-x1`,
+  `--pane-y0`, `--pane-y1`), and the pane follows the picture at every viewport size. If you
+  replace the picture, measure those six numbers again; `test/unit/ui/paneLayout.test.ts` fails
+  when the size no longer matches. `npm start` only serves files that existed when it started, so
+  restart it after replacing the file (no rebuild needed).
 
 ## Calendar (.ics) export
 
@@ -203,9 +207,9 @@ and not while `npm start` or the LaunchAgent serves this folder: a build replace
 running server.
 
 - `npm run audit` (`scripts/audit/http-audit.mjs`) checks, over HTTP:
-  - the browser window and its controls, glass cards and the sky
+  - the dashboard inside the pane of the sky picture, its glass cards, and no second browser window
   - that every referenced asset loads
-  - the receipt drawer and the address bar
+  - the receipt drawer
   - static accessibility (headings, names, labels, ARIA references)
   - the 404 page
   - simulated email, PDF and PNG upload (OCR) and a corrupt image

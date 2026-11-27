@@ -78,10 +78,9 @@ async function freshPage() {
   });
   page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`));
   page.on('requestfailed', (request) => {
-    // Ignore the expected lack of a user-supplied sky photo, and RSC prefetch requests that Next
-    // cancels in-flight when Playwright navigates away (ERR_ABORTED on _rsc routes).
+    // Ignore RSC prefetch requests that Next cancels in-flight when Playwright navigates away
+    // (ERR_ABORTED on _rsc routes).
     const url = request.url();
-    if (url.endsWith('/bg-sky.jpg')) return;
     if (url.includes('_rsc=') && request.failure()?.errorText === 'net::ERR_ABORTED') return;
     networkErrors.push(`${request.method()} ${url} ${request.failure()?.errorText ?? ''}`);
   });
@@ -107,7 +106,8 @@ async function check(name, fn) {
   }
 }
 
-const address = () => page.inputValue('#papertrail-address');
+// public/bg-sky.jpg is the whole browser window; nothing may be drawn over it as a second one.
+const OLD_CHROME = '[class*="bw-"], #papertrail-address, [role="toolbar"]';
 // Several regions on the dashboard are aria-live; these are Ask My Drawer's.
 const askSection = () => page.locator('section[aria-labelledby="ask-title"]');
 const askAnswer = () => askSection().locator('[aria-live="polite"]');
@@ -122,41 +122,78 @@ const inViewport = (locator) =>
   });
 
 try {
-  await check('The dashboard loads over the sky with the browser window and no console or network errors', async () => {
+  await check('The dashboard loads inside the pane of the sky picture, on the exact pixels, with no console or network errors', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    for (const sel of ['.bw-window', '.bw-strip', '.bw-toolbar', '.bw-omnibox', '.bw-pane']) {
-      assert(await page.locator(sel).count() === 1, `missing ${sel}`);
-    }
-    assert(await page.locator('.bw-controls > i').count() === 3, 'not three traffic-light controls');
-    assert((await address()) === 'papertrail://vault/local', `address bar: ${await address()}`);
+    for (const sel of ['.pane-frame', '.pane-scroll']) assert(await page.locator(sel).count() === 1, `missing ${sel}`);
+    assert(await page.locator(OLD_CHROME).count() === 0, 'a second browser window is still drawn over the picture');
     const cards = await page.locator('[data-receipt-id]').count();
     assert(cards >= 1, 'no receipt cards');
-    const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
-    assert(bodyBg.includes('gradient'), 'the body has no sky gradient');
-    return `${cards} receipt cards; sky gradient painted`;
+    const bg = await page.evaluate(() => {
+      const s = getComputedStyle(document.body);
+      return { image: s.backgroundImage, size: s.backgroundSize, position: s.backgroundPosition, repeat: s.backgroundRepeat };
+    });
+    assert(bg.image.includes('/bg-sky.jpg') && !bg.image.includes('gradient'), `body background image: ${bg.image}`);
+    assert(bg.size === 'cover' && bg.position === '50% 0%' && bg.repeat === 'no-repeat', `body background: ${JSON.stringify(bg)}`);
+
+    // The pane must sit on the picture's blank pane, below its address bar, at every viewport shape.
+    // Expected values come from `background-size: cover` and `center top`, not from the stylesheet's own sums.
+    const picture = await page.evaluate(async () => {
+      const img = new Image();
+      img.src = '/bg-sky.jpg';
+      await img.decode();
+      const root = getComputedStyle(document.documentElement);
+      const n = (name) => Number(root.getPropertyValue(name));
+      return { w: img.naturalWidth, h: img.naturalHeight, declared: { w: n('--bg-w'), h: n('--bg-h') }, pane: { x0: n('--pane-x0'), x1: n('--pane-x1'), y0: n('--pane-y0'), y1: n('--pane-y1') } };
+    });
+    assert(picture.declared.w === picture.w && picture.declared.h === picture.h, `the stylesheet says the picture is ${picture.declared.w}x${picture.declared.h}, but it is ${picture.w}x${picture.h}: measure the pane again`);
+    const shapes = [[1440, 900], [1920, 1080], [1024, 768], [1280, 720], [768, 1024], [390, 844]];
+    const worst = [];
+    try {
+      for (const [vw, vh] of shapes) {
+        await page.setViewportSize({ width: vw, height: vh });
+        const box = await page.locator('.pane-frame').boundingBox();
+        const scale = Math.max(vw / picture.w, vh / picture.h);
+        const x = (vw - picture.w * scale) / 2;
+        const expected = {
+          left: Math.max(0, x + picture.pane.x0 * scale),
+          top: picture.pane.y0 * scale,
+          right: Math.min(vw, x + picture.pane.x1 * scale),
+          bottom: Math.min(vh, picture.pane.y1 * scale),
+        };
+        const got = { left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+        const off = Math.max(...Object.keys(expected).map((k) => Math.abs(got[k] - expected[k])));
+        assert(off <= 1, `at ${vw}x${vh} the pane is ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+        assert(got.left >= 0 && got.right <= vw + 0.5 && got.bottom <= vh + 0.5, `at ${vw}x${vh} the pane leaves the viewport`);
+        worst.push(off);
+      }
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    return `${cards} receipt cards; picture painted once, pane within ${Math.max(...worst).toFixed(2)}px of the blank pane at ${shapes.length} viewport shapes`;
   });
 
-  await check('Clicking a receipt card opens the drawer and updates the address bar without a reload', async () => {
+  await check('Clicking a receipt card opens the drawer without a reload', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     const naved = page.waitForFunction(() => location.search.includes('receipt='));
     const id = await page.locator('[data-receipt-id]').first().getAttribute('data-receipt-id');
     await page.locator(`[data-receipt-id="${id}"]`).click();
     await naved;
     await page.locator('aside.ogui-sheet').waitFor({ state: 'visible' });
-    assert((await address()) === `papertrail://vault/receipts/${id}`, `address bar: ${await address()}`);
+    assert(page.url().includes(`receipt=${id}`), `url: ${page.url()}`);
+    assert(await page.locator('aside.ogui-sheet').getByText(`papertrail://vault/receipts/${id}`).count() === 1, 'the drawer does not show the receipt location');
     assert(await page.locator('aside.ogui-sheet h2, aside.ogui-sheet h3').count() > 0, 'the drawer has no heading');
     return `opened receipt #${id} in the drawer`;
   });
 
-  await check('The window keeps its height and the page scrolls inside it; a drawer opened after scrolling is fully visible', async () => {
+  await check('The page scrolls inside the pane and not the document; a drawer opened after scrolling is fully visible', async () => {
     await page.setViewportSize({ width: 1280, height: 640 });
     try {
       await page.goto('/', { waitUntil: 'networkidle' });
       const docScrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 1);
-      assert(!docScrolls, 'the document scrolls: the window should be one viewport tall');
-      const pane = page.locator('.bw-pane');
+      assert(!docScrolls, 'the document scrolls: only the pane should');
+      const pane = page.locator('.pane-scroll');
       const scrollable = await pane.evaluate((el) => el.scrollHeight > el.clientHeight);
-      if (!scrollable) return 'the dashboard fits in the window at 1280x640, so there is nothing to scroll';
+      if (!scrollable) return 'the dashboard fits in the pane at 1280x640, so there is nothing to scroll';
       await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
       const card = page.locator('[data-receipt-id]').last();
       await card.scrollIntoViewIfNeeded();
@@ -167,9 +204,9 @@ try {
       assert(await inViewport(heading), 'the drawer title is outside the viewport');
       assert(await inViewport(sheet.getByRole('link', { name: 'Close receipt details' })), 'the close button is outside the viewport');
       const box = await sheet.boundingBox();
-      const win = await page.locator('.bw-window').boundingBox();
-      assert(box && win && Math.abs(box.y - win.y) <= 2 && box.y + box.height <= win.y + win.height + 2, 'the drawer does not span exactly the window');
-      return 'pane scrolls, the document does not; the drawer covers the visible window';
+      const win = await page.locator('.pane-frame').boundingBox();
+      assert(box && win && Math.abs(box.y - win.y) <= 2 && box.y + box.height <= win.y + win.height + 2, 'the drawer does not span exactly the pane');
+      return 'pane scrolls, the document does not; the drawer covers the visible pane';
     } finally {
       await page.setViewportSize({ width: 1440, height: 900 });
     }
@@ -188,7 +225,7 @@ try {
     }
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached' });
-    assert((await address()) === 'papertrail://vault/local', `address bar after Escape: ${await address()}`);
+    assert(!page.url().includes('receipt='), `url after Escape: ${page.url()}`);
     return 'Tab never reached the inert dashboard; Escape returned to it';
   });
 
@@ -253,13 +290,12 @@ try {
     return 'not_found answered with no citations';
   });
 
-  await check('An unknown receipt shows the themed 404 inside the window', async () => {
+  await check('An unknown receipt shows the themed 404 inside the pane', async () => {
     const response = await page.goto('/receipts/999', { waitUntil: 'networkidle' });
     assert(response?.status() === 404, `status ${response?.status()}`);
     await page.getByRole('heading', { level: 1, name: 'Not in your vault' }).waitFor();
-    assert(await page.locator('.bw-window').count() === 1, 'no browser window on the 404 page');
+    assert(await page.locator('.pane-frame').count() === 1, 'the 404 page is not inside the pane');
     assert((await page.getAttribute('html', 'lang')) === 'en', 'the rendered 404 page has no lang');
-    assert((await address()) === 'papertrail://vault/receipts/999', `address bar: ${await address()}`);
     await page.getByRole('link', { name: 'Back to vault' }).click();
     await page.waitForURL(base + '/');
     return 'themed 404, and "Back to vault" works';

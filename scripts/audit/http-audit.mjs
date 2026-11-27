@@ -58,10 +58,11 @@ async function upload(name, bytes, type) {
   return { res, body: await res.json().catch(() => null) };
 }
 const version = async () => (await (await fetch(`${base}/api/vault/version`)).json()).version;
-const addressOf = (html) => openTags(visibleMarkup(html), 'input').find((i) => i.id === 'papertrail-address')?.value;
 /** The markup of one receipt card on the dashboard, or undefined. */
 const cardOf = (html, id) => new RegExp(`<a\\b[^>]*data-receipt-id="${id}"[^>]*>([\\s\\S]*?)</a>`).exec(visibleMarkup(html))?.[1];
 const photoPresent = existsSync(path.join(projectDir, 'public', 'bg-sky.jpg'));
+// The sky picture is the whole browser window, so no second window may be drawn over it.
+const OLD_CHROME = /\bbw-[a-z]|id="papertrail-address"|role="toolbar"/;
 const stamp = Date.now().toString(36).toUpperCase();
 const today = todayUtc();
 
@@ -69,28 +70,24 @@ let firstId;
 let dashboard;
 
 try {
-  await check('The dashboard renders the browser window, its three controls and the glass cards over the sky', async () => {
+  await check('The dashboard renders inside the content pane of the sky picture, with glass cards and no second browser window', async () => {
     const { res, text } = await get('/');
     assert(res.status === 200, `GET / returned ${res.status}`);
     dashboard = text;
     const markup = visibleMarkup(text);
-    for (const cls of ['bw-stage', 'bw-window', 'bw-strip', 'bw-tab', 'bw-toolbar', 'bw-omnibox', 'bw-pane']) {
-      assert(markup.includes(`class="${cls}"`), `no element with class ${cls}`);
+    assert(photoPresent, 'public/bg-sky.jpg does not exist, but the stylesheet paints it');
+    for (const cls of ['pane-frame', 'pane-scroll']) {
+      assert((markup.match(new RegExp(`class="${cls}"`, 'g')) ?? []).length === 1, `expected exactly one element with class ${cls}`);
     }
-    const controls = /<div aria-hidden="true" class="bw-controls">([\s\S]*?)<\/div>/.exec(markup);
-    assert(controls !== null && (controls[1].match(/<i>/g) ?? []).length === 3, 'the window does not have exactly three round controls');
-    const labels = elements(markup, 'button').map((b) => b.attrs['aria-label']);
-    for (const label of ['Back', 'Forward', 'Refresh', 'Home', 'Open vault status menu']) assert(labels.includes(label), `no "${label}" button`);
-    assert(elements(markup, 'span').some((s) => s.attrs.class === 'bw-tab-title' && s.text === 'PaperTrail Vault'), 'the tab has no "PaperTrail Vault" title');
-    assert(addressOf(text) === 'papertrail://vault/local', `the address bar shows ${JSON.stringify(addressOf(text))}`);
+    assert(!OLD_CHROME.test(markup), 'the page still draws browser chrome (tabs, toolbar or address bar) over the picture');
+    assert(markup.indexOf('class="pane-scroll"') < markup.indexOf('<header'), 'the dashboard is not inside the pane');
+    const body = openTags(markup, 'body')[0] ?? {};
+    assert(body.style === undefined, `the body has an inline style: ${body.style}`);
     const glass = (markup.match(/ogui-glass/g) ?? []).length;
     assert(glass >= 8, `only ${glass} glass surfaces`);
-    const body = openTags(markup, 'body')[0] ?? {};
-    const photoLayer = (body.style ?? '').includes('--pt-sky-photo');
-    assert(photoLayer === photoPresent, photoPresent ? 'bg-sky.jpg exists but the page does not use it' : 'the page asks for bg-sky.jpg, which does not exist');
     firstId = /data-receipt-id="(\d+)"/.exec(markup)?.[1];
     assert(firstId !== undefined, 'no receipt cards');
-    return `${glass} glass surfaces, ${(markup.match(/data-receipt-id=/g) ?? []).length} receipt cards, sky photo ${photoPresent ? 'in use' : 'absent, gradient sky'}`;
+    return `${glass} glass surfaces, ${(markup.match(/data-receipt-id=/g) ?? []).length} receipt cards, in one pane over bg-sky.jpg`;
   });
 
   await check('Every stylesheet, script, icon and manifest the page references loads', async () => {
@@ -109,12 +106,25 @@ try {
       if (res.status !== 200) failed.push(`CSS url(${m[1]}) ${res.status}`);
     }
     assert(failed.length === 0, failed.join('; '));
-    for (const token of ['--pt-sky-zenith', '--pt-chrome-strip-top', '--pt-window-shadow', 'body:before{']) assert(css.includes(token), `the stylesheet has no ${token}`);
-    // The window is one viewport tall and the page scrolls inside it, so the fixed drawer and its
-    // scrim cover exactly the visible window.
-    const pane = /\.bw-pane\{([^}]*)\}/.exec(css)?.[1] ?? '';
-    assert(pane.includes('overflow-y:auto') && pane.includes('min-height:0'), `.bw-pane does not scroll: {${pane}}`);
-    assert(/\.bw-window\{[^}]*height:100%/.test(css) && /\.bw-window\{[^}]*contain:layout/.test(css), '.bw-window is not a fixed-height containing block');
+    // The picture is the page background: cover, anchored at the top centre, drawn once.
+    const bodyRule = [...css.matchAll(/(?:^|[}\s])body\{([^}]*)\}/g)].map((m) => m[1]).find((r) => r.includes('background-image')) ?? '';
+    for (const [name, pattern] of [
+      ['image', /background-image:url\(['"]?\/bg-sky\.jpg['"]?\)/],
+      ['size', /background-size:cover(?:;|$)/],
+      ['position', /background-position:(?:center )?top(?:;|$)/],
+      ['repeat', /background-repeat:no-repeat(?:;|$)/],
+    ]) assert(pattern.test(bodyRule), `body background ${name}: {${bodyRule}}`);
+    assert((bodyRule.match(/url\(/g) ?? []).length === 1 && !bodyRule.includes('gradient'), 'the body paints something besides the picture');
+    assert(!/\.bw-[a-z]/.test(css), 'the stylesheet still has browser-chrome rules');
+    for (const token of ['--bg-w:', '--bg-h:', '--pane-x0:', '--pane-x1:', '--pane-y0:', '--pane-y1:']) assert(css.includes(token), `the stylesheet has no ${token}`);
+    // The pane is one fixed box on the picture, and the page scrolls inside it, so the fixed drawer
+    // and its scrim cover exactly the pane.
+    const scroll = /\.pane-scroll\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    assert(scroll.includes('overflow-y:auto') && scroll.includes('height:100%'), `.pane-scroll does not scroll: {${scroll}}`);
+    const frame = /\.pane-frame\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    assert(frame.includes('position:fixed') && frame.includes('contain:layout') && frame.includes('overflow:hidden'), `.pane-frame is not a fixed containing block: {${frame}}`);
+    const photo = await fetch(`${base}/bg-sky.jpg`);
+    assert(photo.status === 200 && (photo.headers.get('content-type') ?? '').startsWith('image/jpeg'), `/bg-sky.jpg answers ${photo.status} ${photo.headers.get('content-type')}`);
     const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
     assert(manifest.share_target?.action === '/api/ingest/share-target', 'the manifest has no share target');
     for (const icon of manifest.icons) {
@@ -124,11 +134,11 @@ try {
     return `${urls.size} referenced URLs and ${manifest.icons.length} manifest icons answer 200`;
   });
 
-  await check('A receipt card opens the drawer, the address bar follows, and the drawer can be closed', async () => {
+  await check('A receipt card opens the drawer, and the drawer can be closed', async () => {
     const { res, text } = await get(`/?receipt=${firstId}`);
     assert(res.status === 200, `GET /?receipt=${firstId} returned ${res.status}`);
-    assert(addressOf(text) === `papertrail://vault/receipts/${firstId}`, `the address bar shows ${JSON.stringify(addressOf(text))}`);
     const markup = visibleMarkup(text);
+    assert(markup.includes(`papertrail://vault/receipts/${firstId}`), 'the drawer does not show the receipt location');
     const sheet = openTags(markup, 'aside').find((a) => (a.class ?? '').includes('ogui-sheet'));
     assert(sheet !== undefined, 'no drawer');
     assert(markup.includes(`id="${sheet['aria-labelledby']}"`), 'the drawer is not labelled by its title');
@@ -165,13 +175,12 @@ try {
     const { res, text } = await get('/receipts/999');
     assert(res.status === 404, `GET /receipts/999 returned ${res.status}`);
     // The themed page: rendered by the server, or inlined in Next's error shell for the browser to
-    // render. The window around it is a client component, so in the shell it is only in the JS
-    // bundle; the browser audit checks it, the page's h1 and the address bar after rendering.
+    // render. In the shell the pane around it is only in the JS bundle; the browser audit checks it
+    // and the page's h1 after rendering.
     for (const marker of ['Not in your vault', 'Back to vault']) assert(text.includes(marker), `the 404 response has no "${marker}"`);
     const shell = isErrorShell(text);
     if (!shell) {
-      assert(visibleMarkup(text).includes('class="bw-window"'), 'the server-rendered 404 page has no browser window');
-      assert(addressOf(text) === 'papertrail://vault/receipts/999', `the address bar shows ${JSON.stringify(addressOf(text))}`);
+      assert(visibleMarkup(text).includes('class="pane-frame"'), 'the server-rendered 404 page is not inside the pane');
     }
     for (const page of ['/receipts/abc', '/receipts/0', '/no-such-page']) {
       const r = await get(page);

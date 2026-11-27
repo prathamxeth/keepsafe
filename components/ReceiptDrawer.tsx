@@ -45,7 +45,7 @@ export function ReceiptDrawer({ receiptId, receipt, today, closeHref }: ReceiptD
       >
         <DrawerPanel>
           <CloseOnEscape href={closeHref} />
-          <div className="bw-chrome-bar flex items-center justify-between gap-3 border-b border-[#A7A7A7] px-5 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-[#A7A7A7] bg-gradient-to-b from-[#F4F4F4] to-[#E7E7E7] px-5 py-3">
             <p className="font-mono text-xs uppercase tracking-wider text-[#5B6E87]">papertrail://vault/receipts/{receiptId}</p>
             <div className="flex items-center gap-2">
               {receipt !== null && (
