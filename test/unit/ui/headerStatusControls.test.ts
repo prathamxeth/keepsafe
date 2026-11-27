@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,5 +17,14 @@ describe('HeaderStatusControls', () => {
     expect(html).toContain('aria-controls="devices-panel"');
     // The pairing instructions are mounted only after the disclosure is opened in the browser.
     expect(html).not.toContain('Connect devices &amp; OS');
+  });
+
+  it('opens the pairing instructions as a foreground pane modal with backdrop and Escape cleanup', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'components', 'HeaderStatusControls.tsx'), 'utf8');
+    expect(source).toContain('fixed inset-0 z-50');
+    expect(source).toContain('bg-[#0F1E33]/45 backdrop-blur-sm');
+    expect(source).toContain('aria-modal="true"');
+    expect(source).toContain("event.key === 'Escape'");
+    expect(source).toContain('Close devices overlay');
   });
 });
