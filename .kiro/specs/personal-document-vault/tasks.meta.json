@@ -54,6 +54,25 @@
         "executionId": "772289f0-d6e5-43da-a2d9-4737656bfda2",
         "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
         "timestamp": 1795739724381
+      },
+      {
+        "executionId": "6a073c1e-9a06-4e2d-a012-fd8b9e4303d5",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795739980379
+      }
+    ],
+    "1.4 Checkpoint - verify portable crypto and lifecycle behavior": [
+      {
+        "executionId": "6a073c1e-9a06-4e2d-a012-fd8b9e4303d5",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795739984981
+      }
+    ],
+    "2.1 Implement the TD1, TD2, and TD3 MRZ parser": [
+      {
+        "executionId": "6a073c1e-9a06-4e2d-a012-fd8b9e4303d5",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795739994246
       }
     ]
   }

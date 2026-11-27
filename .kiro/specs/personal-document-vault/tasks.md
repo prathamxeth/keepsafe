@@ -41,14 +41,14 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
   - _Design: State transitions; Client/server component boundary; Components and Interfaces > Web Crypto envelope flow._
   - _Requirements: 1.1, 1.4, 1.5, 2.8, 9.4, 9.5_
 
-- [-] 1.3 Add strict secret-boundary and diagnostic redaction tests
+- [x] 1.3 Add strict secret-boundary and diagnostic redaction tests
   - Create `lib/security/secretBoundary.ts` for rejecting secret-bearing request fields and headers before `fetch`, and for producing request-safe error/log projections without passphrases, KEKs, plaintext DEKs, raw identifiers, decrypted payloads, PDF passwords, or raw blobs.
   - Create `test/unit/security/vaultCrypto.test.ts`, `test/unit/security/vaultSession.test.ts`, and `test/unit/security/secretBoundary.test.ts` covering Node 22 Web Crypto, tamper and wrong-passphrase behavior, 15-minute locking, unload cleanup, request rejection before transmission, and no-log/no-server-passphrase behavior.
   - Keep all fixtures in memory or encrypted form and redact assertion diagnostics before serialization.
   - _Design: Non-negotiable privacy boundary; Components and Interfaces > Client/server component boundary; Error Handling > Wrong passphrase or tampered envelope; Testing Strategy > Logging and fixture safety._
   - _Requirements: 1.2, 1.4, 1.5, 1.6, 2.5, 2.7, 2.8, 9.4, 9.5, 11.9, 11.10_
 
-- [ ] 1.4 Checkpoint - verify portable crypto and lifecycle behavior
+- [x] 1.4 Checkpoint - verify portable crypto and lifecycle behavior
   - Confirm `node --version` prints exactly `v22.23.5`.
   - Run `npx tsc --noEmit` and `npx vitest --run`; never use `npm test` without `--run`.
   - _Design: Components and Interfaces > Web Crypto envelope flow; State transitions; Testing Strategy > Pure unit and property tests._
@@ -56,7 +56,7 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
 
 ## Wave 2: ICAO MRZ & 22-Country Registry
 
-- [ ] 2.1 Implement the TD1, TD2, and TD3 MRZ parser
+- [-] 2.1 Implement the TD1, TD2, and TD3 MRZ parser
   - Create or replace `lib/extract/mrz.ts` with the exact public types and pure functions from the design for TD1 (3x30), TD2 (2x36), and TD3 (2x44).
   - Implement ICAO 7-3-1 character values, repeating weights, document-number/date/composite checks, deterministic two-digit date resolution using the supplied reference date, exact field offsets, allowed-character validation, and null-plus-review behavior for unreadable or invalid fields.
   - Implement `normalizePortraitMrz` so transposition/rotation is accepted only with unique structural evidence; ambiguous or unsupported orientation returns affected fields as null with `ambiguous_orientation`.
