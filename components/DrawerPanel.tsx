@@ -101,7 +101,7 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-/** Devices and operating systems setup, opened from the browser window's menu button. */
+/** Devices and operating systems setup, opened from the compact Devices control in the dashboard header. */
 export function ConnectDevicesPanel() {
   const [copied, setCopied] = useState<CopyState>(null);
 

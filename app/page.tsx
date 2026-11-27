@@ -6,13 +6,14 @@ import { AskBar } from '@/components/AskBar';
 import { todayUtc } from '@/components/badgeState';
 import { DashboardTabs } from '@/components/DashboardTabs';
 import { DropZone } from '@/components/DropZone';
-import { LiveRefresh } from '@/components/LiveRefresh';
+import { HeaderStatusControls } from '@/components/HeaderStatusControls';
 import { PersonalVault } from '@/components/PersonalVault';
 import { ReceiptCard } from '@/components/ReceiptCard';
 import { ReceiptDrawer } from '@/components/ReceiptDrawer';
 import { ShareToast } from '@/components/ShareToast';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SummaryTiles } from '@/components/VaultSummary';
+import { parseTokenSetting } from '@/lib/auth/token';
 import { isCloudflareRuntime } from '@/lib/db/driver';
 import { parseReceiptId } from '@/lib/ids';
 
@@ -22,6 +23,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /** The vault dashboard. `?receipt=<id>` opens that receipt in the side drawer. */
 export default async function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
+  const tokenSetting = parseTokenSetting(process.env.PAPERTRAIL_SHARE_TOKEN);
+  const shareTokenStatus = tokenSetting.mode === 'on' ? 'enabled' : tokenSetting.mode === 'invalid' ? 'invalid' : 'disabled';
   const query = await searchParams;
   const data = isCloudflareRuntime()
     ? await (await import('@/lib/cloud/pages')).cloudDashboard(query)
@@ -48,7 +51,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
           clicked or read by assistive tech, so keyboard focus stays in the modal drawer. */}
       <div inert={selectedId !== null}>
         <SiteHeader brandHeading>
-          <LiveRefresh initialVersion={version} />
+          <HeaderStatusControls initialVersion={version} shareTokenStatus={shareTokenStatus} />
         </SiteHeader>
 
         <main className="space-y-6">
