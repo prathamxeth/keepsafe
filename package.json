@@ -1,0 +1,59 @@
+{
+  "name": "papertrail",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest",
+    "typecheck": "tsc --noEmit",
+    "verify:node": "node scripts/verify-node-version.mjs",
+    "test:ci": "FC_RUNS=500 vitest --run --coverage",
+    "audit": "node scripts/audit/http-audit.mjs",
+    "audit:browser": "node scripts/audit/browser-audit.mjs",
+    "cf:build": "PAPERTRAIL_RUNTIME=cloudflare opennextjs-cloudflare build",
+    "cf:preview": "PAPERTRAIL_RUNTIME=cloudflare opennextjs-cloudflare preview",
+    "cf:deploy": "PAPERTRAIL_RUNTIME=cloudflare opennextjs-cloudflare deploy",
+    "cf:types": "wrangler types --env-interface CloudflareEnv"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "engines": {
+    "node": "22.23.5"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "chokidar": "^5.0.0",
+    "lucide-react": "^1.78.0",
+    "motion": "file:vendor/motion",
+    "next": "^15.5.29",
+    "open-glass-ui": "file:vendor/open-glass-ui",
+    "pdfjs-dist": "^5.6.205",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.19",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^4.1.12",
+    "autoprefixer": "^10.7.0",
+    "fast-check": "^4.11.0",
+    "playwright": "^1.65.1",
+    "postcss": "^8.5.33",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.168.0"
+  },
+  "bin": {
+    "papertrail": "./bin/papertrail-cli.mjs"
+  }
+}

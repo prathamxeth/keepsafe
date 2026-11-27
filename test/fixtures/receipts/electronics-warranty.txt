@@ -1,0 +1,16 @@
+BestBuy
+Store #1042
+123 Market Street, Wilmington DE
+Date: 2024-03-14
+Order #88123
+
+Sony WH-1000XM5 Wireless Headphones   $349.99
+
+Subtotal   $349.99
+Sales Tax   $0.00
+Total   $349.99
+
+Visa ****4242   $349.99
+
+Manufacturer's 1-year limited warranty included with this purchase.
+Thank you for shopping at BestBuy

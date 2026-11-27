@@ -1,0 +1,729 @@
+{
+  "pbtResults": {
+    "2.7 Write property test P1: Currency integer math and balance invariant": {
+      "status": "passed",
+      "lastRunTimestamp": 1795476911677
+    }
+  },
+  "executionHistory": {
+    "1.1 Create the Next.js TypeScript project in the repository root": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709776
+      },
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469722978
+      },
+      {
+        "executionId": "d907ca2a-d6b8-431a-a24d-0a8636b03ecb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469785682
+      },
+      {
+        "executionId": "d907ca2a-d6b8-431a-a24d-0a8636b03ecb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469785717
+      },
+      {
+        "executionId": "d907ca2a-d6b8-431a-a24d-0a8636b03ecb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469809219
+      },
+      {
+        "executionId": "ce78e5e9-ef8b-42e0-9ab6-b031ef5a8fed",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795471696002
+      }
+    ],
+    "1.2 Configure Tailwind CSS and PostCSS": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709833
+      },
+      {
+        "executionId": "ce78e5e9-ef8b-42e0-9ab6-b031ef5a8fed",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795471705941
+      },
+      {
+        "executionId": "ce78e5e9-ef8b-42e0-9ab6-b031ef5a8fed",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795471909020
+      }
+    ],
+    "1.3 Configure Vitest and the fast-check setup file": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709863
+      },
+      {
+        "executionId": "ce78e5e9-ef8b-42e0-9ab6-b031ef5a8fed",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795471705993
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472505003
+      }
+    ],
+    "1.4 Create the environment configuration module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709890
+      },
+      {
+        "executionId": "ce78e5e9-ef8b-42e0-9ab6-b031ef5a8fed",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795471706596
+      },
+      {
+        "executionId": "bd50b43f-a387-4de9-932f-9b0bfdead85d",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472145569
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472512954
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472584713
+      }
+    ],
+    "1.5 Write the fast-check config sanity test and config example tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709914
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472592004
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472707446
+      }
+    ],
+    "1.6 Checkpoint - end of Wave 1": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709937
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472713848
+      },
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472863808
+      }
+    ],
+    "2.1 Implement shared extraction types and the money module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469709984
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472934468
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475004656
+      }
+    ],
+    "2.2 Write example unit tests for the money module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710006
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475160925
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475361555
+      }
+    ],
+    "2.3 Implement the zod schema, confidence score, and `validateExtraction()`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710026
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475365924
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475763017
+      }
+    ],
+    "2.4 Implement the SQLite connection, migration runner, and migration `0001_init.sql`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710046
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475017379
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475151995
+      }
+    ],
+    "2.5 Add the in-memory database test helper and migration integration tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710068
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475767299
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475829817
+      }
+    ],
+    "2.6 Implement hashing, hash lookup, and `persistReceipt()`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710088
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795475837814
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795476299528
+      }
+    ],
+    "2.7 Write property test P1: Currency integer math and balance invariant": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710109
+      },
+      {
+        "executionId": "3a3437ce-f476-40f0-9924-fa526077c0d9",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795476303332
+      },
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795476927996
+      }
+    ],
+    "2.8 Write example unit tests for validation and persistence": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710129
+      },
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795476934762
+      },
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477048496
+      }
+    ],
+    "2.10 Checkpoint - end of Wave 2": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710148
+      },
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477053724
+      },
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477140323
+      }
+    ],
+    "3.1 Implement type detection and text normalization": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710168
+      },
+      {
+        "executionId": "329d16db-530b-41cc-9d06-ad919e6c6ca7",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477206915
+      },
+      {
+        "executionId": "329d16db-530b-41cc-9d06-ad919e6c6ca7",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477750114
+      }
+    ],
+    "3.2 Create the receipt fixtures": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710188
+      },
+      {
+        "executionId": "329d16db-530b-41cc-9d06-ad919e6c6ca7",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477755102
+      },
+      {
+        "executionId": "7e8f3369-24db-4e6b-899e-3a4b521d0fc7",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795479835164
+      }
+    ],
+    "3.3 Implement the parser framework and the `genericPos` template": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710209
+      }
+    ],
+    "3.4 Implement the `restaurantSplit` and `subscriptionInvoice` templates": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710230
+      }
+    ],
+    "3.5 Write example unit tests for the parsers against the fixtures": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710251
+      }
+    ],
+    "3.6 Implement the OCR and vision fallback tiers and the extraction orchestrator": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710272
+      }
+    ],
+    "3.7 Implement quarantine and vault file storage": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710294
+      }
+    ],
+    "3.8 Implement `ingestFile()`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710317
+      }
+    ],
+    "3.9 Write property test P3: SHA-256 dedup idempotency": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710337
+      }
+    ],
+    "3.10 Implement the watcher service and instrumentation hook": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710358
+      }
+    ],
+    "3.11 Implement `POST /api/ingest/upload`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710380
+      }
+    ],
+    "3.12 Implement `POST /api/ingest/email`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710400
+      }
+    ],
+    "3.13 Write the watcher integration test (temp directory)": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710421
+      }
+    ],
+    "3.14 Write the upload and email route integration tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710445
+      }
+    ],
+    "3.15 Write example unit tests for `ingestFile()`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710466
+      }
+    ],
+    "3.17 Checkpoint - end of Wave 3": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710487
+      }
+    ],
+    "4.1 Implement the pure deadlines module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710509
+      }
+    ],
+    "4.2 Write property test P2: Leap-year and month-end deadline accuracy": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710544
+      }
+    ],
+    "4.3 Write example unit tests for the deadlines module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710566
+      }
+    ],
+    "4.4 Wire deadlines into extraction and persistence": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710589
+      }
+    ],
+    "4.5 Implement the `.ics` generator": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710617
+      }
+    ],
+    "4.6 Write property test P4: `.ics` validity": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710636
+      }
+    ],
+    "4.7 Write example unit tests for the `.ics` generator": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710659
+      }
+    ],
+    "4.8 Implement the calendar routes": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710677
+      }
+    ],
+    "4.9 Write the calendar route integration tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710698
+      }
+    ],
+    "4.10 Write the persisted-deadline integration test": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710721
+      }
+    ],
+    "4.11 Checkpoint - end of Wave 4": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710742
+      }
+    ],
+    "5.1 Add migration `0002_recurring.sql` and the normalization module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710763
+      }
+    ],
+    "5.2 Implement the integer threshold module": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710785
+      }
+    ],
+    "5.3 Implement recurring detection and wire it into `persistReceipt()`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710805
+      }
+    ],
+    "5.4 Write property test P5: Price-hike threshold monotonicity and integer exactness": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710826
+      }
+    ],
+    "5.5 Write the price-hike integration tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710846
+      }
+    ],
+    "5.7 Implement question parsing": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710867
+      }
+    ],
+    "5.8 Implement retrieval": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710888
+      }
+    ],
+    "5.9 Implement answer composition and verification": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710909
+      }
+    ],
+    "5.10 Implement `POST /api/ask`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710929
+      }
+    ],
+    "5.11 Write property test P6: Ask My Drawer grounding": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710951
+      }
+    ],
+    "5.12 Write the Ask My Drawer example and route tests": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710971
+      }
+    ],
+    "5.13 Checkpoint - end of Wave 5": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469710992
+      }
+    ],
+    "6.1 Add dashboard queries and the vault version route": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711015
+      }
+    ],
+    "6.2 Implement the dark theme, layout shell, and `CountdownBadge`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711038
+      }
+    ],
+    "6.3 Implement the client components `DropZone`, `SimulateEmailButton`, and `LiveRefresh`": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711061
+      }
+    ],
+    "6.4 Implement the `AskBar` client component": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711083
+      }
+    ],
+    "6.5 Implement `ReceiptCard` and the vault dashboard page": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711110
+      }
+    ],
+    "6.6 Implement the receipt detail page": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711134
+      }
+    ],
+    "6.7 Implement seed data and run it on first connection": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711155
+      }
+    ],
+    "6.8 Write the seed integration test": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711175
+      }
+    ],
+    "6.9 Write example unit tests for the badge rule and the email payload builder": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711197
+      }
+    ],
+    "6.11 Checkpoint - end of Wave 6": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711218
+      }
+    ],
+    "7.1 Write the end-to-end integration test": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711239
+      }
+    ],
+    "7.2 Add typecheck and CI scripts and fix type errors": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711259
+      }
+    ],
+    "7.3 Verify coverage thresholds at 500 property runs": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711279
+      }
+    ],
+    "7.4 Final checkpoint - Ensure all tests pass": [
+      {
+        "executionId": "5c64780f-eea5-4ad2-b03c-9b9e7acb77ee",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795469711300
+      }
+    ],
+    "1. Wave 1: Project scaffold and tooling": [
+      {
+        "executionId": "d94ba1b5-9aa2-40ba-a33a-bc47a5f88c1e",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795472863838
+      }
+    ],
+    "2. Wave 2: Money, validation, SQLite schema and migrations, persistence, and dedup primitives": [
+      {
+        "executionId": "571f0726-2793-4880-8743-0510c409c0d8",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795477140355
+      }
+    ],
+    "2.9 Write additional example tests for currency resolution": [
+      {
+        "executionId": "a20b3363-b5a6-4b7c-90c9-a40c70544005",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795731519791
+      },
+      {
+        "executionId": "a20b3363-b5a6-4b7c-90c9-a40c70544005",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795731541155
+      },
+      {
+        "executionId": "a20b3363-b5a6-4b7c-90c9-a40c70544005",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795731726597
+      }
+    ],
+    "3.16 Write additional parser and OCR example tests": [
+      {
+        "executionId": "30ee287c-5f99-461f-83c5-b375831686ef",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795731838645
+      },
+      {
+        "executionId": "30ee287c-5f99-461f-83c5-b375831686ef",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795731851996
+      },
+      {
+        "executionId": "30ee287c-5f99-461f-83c5-b375831686ef",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795732193911
+      }
+    ]
+  }
+}

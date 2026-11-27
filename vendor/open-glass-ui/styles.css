@@ -1,0 +1,25 @@
+/* Offline-compatible open-glass-ui primitives. App tokens override these in globals.css. */
+:root {
+  --ogui-glass-bg: rgba(255, 255, 255, 0.62);
+  --ogui-glass-bg-strong: rgba(255, 255, 255, 0.8);
+  --ogui-glass-border: rgba(155, 164, 178, 0.7);
+  --ogui-glass-shadow: 0 18px 55px rgba(37, 83, 135, 0.22);
+  --ogui-glass-blur: 18px;
+  --ogui-glass-radius: 18px;
+}
+.ogui-glass { background: var(--ogui-glass-bg); border: 1px solid var(--ogui-glass-border); border-radius: var(--ogui-glass-radius); box-shadow: var(--ogui-glass-shadow); backdrop-filter: blur(var(--ogui-glass-blur)) saturate(135%); -webkit-backdrop-filter: blur(var(--ogui-glass-blur)) saturate(135%); }
+.ogui-toolbar { display: flex; align-items: center; gap: .5rem; }
+.ogui-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; border: 1px solid var(--ogui-glass-border); border-radius: 10px; padding: .5rem .75rem; color: var(--pt-ink); background: rgba(255,255,255,.58); transition: transform .18s ease, background .18s ease, box-shadow .18s ease; }
+.ogui-button:hover { transform: translateY(-1px); background: rgba(255,255,255,.85); box-shadow: 0 5px 16px rgba(37,83,135,.16); }
+.ogui-button-primary { background: var(--pt-primary); color: #fff; border-color: transparent; }
+.ogui-button-quiet { background: rgba(255,255,255,.4); }
+.ogui-button-ghost { border-color: transparent; background: transparent; }
+.ogui-badge { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--ogui-glass-border); border-radius: 999px; padding: .2rem .55rem; font-size: .75rem; }
+.ogui-badge-positive { color: var(--pt-active); background: rgba(14,138,91,.1); border-color: rgba(14,138,91,.3); }
+.ogui-badge-warning { color: var(--pt-expiring); background: rgba(184,107,0,.1); border-color: rgba(184,107,0,.3); }
+.ogui-badge-danger { color: var(--pt-hike); background: rgba(196,43,69,.1); border-color: rgba(196,43,69,.3); }
+.ogui-input { min-width: 0; border: 1px solid var(--ogui-glass-border); border-radius: 10px; background: rgba(255,255,255,.7); color: var(--pt-ink); padding: .5rem .75rem; }
+.ogui-dialog { position: relative; z-index: 1; }
+.ogui-sheet { position: fixed; z-index: 40; background: var(--ogui-glass-bg-strong); border: 1px solid var(--ogui-glass-border); box-shadow: var(--ogui-glass-shadow); backdrop-filter: blur(24px) saturate(140%); }
+.ogui-sheet-right { inset: 0 0 0 auto; width: min(100%, 36rem); }
+@media (prefers-reduced-motion: reduce) { .ogui-button { transition: none; } .ogui-button:hover { transform: none; } }

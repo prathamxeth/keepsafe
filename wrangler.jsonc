@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "papertrail",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+
+  // OpenNext emits the static Next assets here. ASSETS lets the Worker serve them directly.
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+
+  // Cloudflare mode only. Local mode is still the default and keeps better-sqlite3 + ./data/vault.
+  "vars": {
+    "PAPERTRAIL_RUNTIME": "cloudflare",
+    "PAPERTRAIL_DEMO_MODE": "false"
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "papertrail",
+      "database_id": "cc53ea2b-0619-44aa-b743-904b0fd54870",
+      "migrations_dir": "migrations/d1"
+    }
+  ]
+
+  // No VAULT_BUCKET (R2) is required. Without it, original documents are stored as BLOBs in the
+  // vault_blobs D1 table (up to 2 MB per row). To use R2 instead, add:
+  // "r2_buckets": [{ "binding": "VAULT_BUCKET", "bucket_name": "papertrail-vault" }]
+}

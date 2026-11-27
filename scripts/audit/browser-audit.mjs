@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+// Interactive browser audit of PaperTrail with Playwright, acting as a real user: it clicks, types,
+// presses Escape, and watches the console and network for errors. It covers what the HTTP audit
+// (scripts/audit/http-audit.mjs) cannot: client navigation, the drawer open/close interactions,
+// live refresh after an action, and a clean browser console.
+//
+//   npm run build                 # in this folder, so there is something to serve
+//   npx playwright install chromium
+//   npm run audit:browser
+//
+// It starts its own production server with a temporary vault (scripts/audit/server.mjs), so your
+// vault is never touched. With no Playwright or browser installed it prints how to get them and
+// exits 0, so it never fails a pipeline for a missing optional tool; pass --require to force failure.
+import path from 'node:path';
+import process from 'node:process';
+import { REPO_ROOT, startIsolatedServer } from './server.mjs';
+import { simulatedEmail } from './fixtures.mjs';
+
+const argValue = (name) => {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? undefined : process.argv[i + 1];
+};
+const projectDir = path.resolve(argValue('--project') ?? REPO_ROOT);
+const required = process.argv.includes('--require');
+
+async function loadChromium() {
+  let chromium;
+  try {
+    ({ chromium } = await import('playwright'));
+  } catch {
+    try {
+      ({ chromium } = await import('@playwright/test'));
+    } catch {
+      return { skip: 'Playwright is not installed. Run: npm i -D playwright && npx playwright install chromium' };
+    }
+  }
+  try {
+    return { browser: await chromium.launch() };
+  } catch (bundled) {
+    // No Playwright-downloaded Chromium: use an installed Google Chrome instead.
+    try {
+      return { browser: await chromium.launch({ channel: 'chrome' }) };
+    } catch {
+      return { skip: `Chromium could not launch (${bundled instanceof Error ? bundled.message.split('\n')[0] : bundled}). Run: npx playwright install chromium` };
+    }
+  }
+}
+
+const loaded = await loadChromium();
+if (loaded.skip) {
+  console.log(`SKIP browser audit: ${loaded.skip}`);
+  process.exit(required ? 1 : 0);
+}
+const browser = loaded.browser;
+
+const results = [];
+const assert = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+
+const server = await startIsolatedServer({ projectDir });
+const base = server.url;
+
+// Console and failed-network messages seen since the last reset, so each check can assert its own.
+const consoleErrors = [];
+const networkErrors = [];
+let page;
+
+async function freshPage() {
+  if (page) await page.close();
+  page = await context.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      // Ignore the browser's own console error for the 404 page we intentionally visit.
+      if (!text.includes('404 (Not Found)')) consoleErrors.push(text);
+    }
+  });
+  page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`));
+  page.on('requestfailed', (request) => {
+    // Ignore the expected lack of a user-supplied sky photo, and RSC prefetch requests that Next
+    // cancels in-flight when Playwright navigates away (ERR_ABORTED on _rsc routes).
+    const url = request.url();
+    if (url.endsWith('/bg-sky.jpg')) return;
+    if (url.includes('_rsc=') && request.failure()?.errorText === 'net::ERR_ABORTED') return;
+    networkErrors.push(`${request.method()} ${url} ${request.failure()?.errorText ?? ''}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 500) networkErrors.push(`${response.status()} ${response.url()}`);
+  });
+}
+
+const context = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
+await freshPage();
+
+async function check(name, fn) {
+  const started = Date.now();
+  consoleErrors.length = 0;
+  networkErrors.length = 0;
+  try {
+    const detail = await fn();
+    assert(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
+    assert(networkErrors.length === 0, `network errors: ${networkErrors.join(' | ')}`);
+    results.push({ name, ok: true, detail: detail ?? '', ms: Date.now() - started });
+  } catch (error) {
+    results.push({ name, ok: false, detail: error instanceof Error ? error.message : String(error), ms: Date.now() - started });
+  }
+}
+
+const address = () => page.inputValue('#papertrail-address');
+// Several regions on the dashboard are aria-live; these are Ask My Drawer's.
+const askSection = () => page.locator('section[aria-labelledby="ask-title"]');
+const askAnswer = () => askSection().locator('[aria-live="polite"]');
+const firstCardId = async () => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  return page.locator('[data-receipt-id]').first().getAttribute('data-receipt-id');
+};
+const inViewport = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= window.innerHeight && r.height > 0;
+  });
+
+try {
+  await check('The dashboard loads over the sky with the browser window and no console or network errors', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    for (const sel of ['.bw-window', '.bw-strip', '.bw-toolbar', '.bw-omnibox', '.bw-pane']) {
+      assert(await page.locator(sel).count() === 1, `missing ${sel}`);
+    }
+    assert(await page.locator('.bw-controls > i').count() === 3, 'not three traffic-light controls');
+    assert((await address()) === 'papertrail://vault/local', `address bar: ${await address()}`);
+    const cards = await page.locator('[data-receipt-id]').count();
+    assert(cards >= 1, 'no receipt cards');
+    const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
+    assert(bodyBg.includes('gradient'), 'the body has no sky gradient');
+    return `${cards} receipt cards; sky gradient painted`;
+  });
+
+  await check('Clicking a receipt card opens the drawer and updates the address bar without a reload', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const naved = page.waitForFunction(() => location.search.includes('receipt='));
+    const id = await page.locator('[data-receipt-id]').first().getAttribute('data-receipt-id');
+    await page.locator(`[data-receipt-id="${id}"]`).click();
+    await naved;
+    await page.locator('aside.ogui-sheet').waitFor({ state: 'visible' });
+    assert((await address()) === `papertrail://vault/receipts/${id}`, `address bar: ${await address()}`);
+    assert(await page.locator('aside.ogui-sheet h2, aside.ogui-sheet h3').count() > 0, 'the drawer has no heading');
+    return `opened receipt #${id} in the drawer`;
+  });
+
+  await check('The window keeps its height and the page scrolls inside it; a drawer opened after scrolling is fully visible', async () => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    try {
+      await page.goto('/', { waitUntil: 'networkidle' });
+      const docScrolls = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 1);
+      assert(!docScrolls, 'the document scrolls: the window should be one viewport tall');
+      const pane = page.locator('.bw-pane');
+      const scrollable = await pane.evaluate((el) => el.scrollHeight > el.clientHeight);
+      if (!scrollable) return 'the dashboard fits in the window at 1280x640, so there is nothing to scroll';
+      await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      const card = page.locator('[data-receipt-id]').last();
+      await card.scrollIntoViewIfNeeded();
+      await card.click();
+      const sheet = page.locator('aside.ogui-sheet');
+      await sheet.waitFor({ state: 'visible' });
+      const heading = sheet.locator('h2').first();
+      assert(await inViewport(heading), 'the drawer title is outside the viewport');
+      assert(await inViewport(sheet.getByRole('link', { name: 'Close receipt details' })), 'the close button is outside the viewport');
+      const box = await sheet.boundingBox();
+      const win = await page.locator('.bw-window').boundingBox();
+      assert(box && win && Math.abs(box.y - win.y) <= 2 && box.y + box.height <= win.y + win.height + 2, 'the drawer does not span exactly the window');
+      return 'pane scrolls, the document does not; the drawer covers the visible window';
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
+
+  await check('Keyboard focus stays in the open drawer, and Escape closes it', async () => {
+    const id = await firstCardId();
+    await page.goto(`/?receipt=${id}`, { waitUntil: 'networkidle' });
+    const sheet = page.locator('aside.ogui-sheet');
+    await sheet.waitFor({ state: 'visible' });
+    assert(await page.evaluate(() => document.activeElement?.closest('aside') !== null), 'focus did not move into the drawer');
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      const inBackground = await page.evaluate(() => document.activeElement?.closest('[inert]') !== null);
+      assert(!inBackground, `Tab ${i + 1} reached the dashboard behind the drawer`);
+    }
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    assert((await address()) === 'papertrail://vault/local', `address bar after Escape: ${await address()}`);
+    return 'Tab never reached the inert dashboard; Escape returned to it';
+  });
+
+  await check('Clicking the backdrop closes the drawer', async () => {
+    const id = await firstCardId();
+    await page.goto(`/?receipt=${id}`, { waitUntil: 'networkidle' });
+    await page.locator('aside.ogui-sheet').waitFor({ state: 'visible' });
+    await page.locator('a[aria-label="Close receipt details"][tabindex="-1"]').click({ position: { x: 20, y: 20 } });
+    await page.locator('aside.ogui-sheet').waitFor({ state: 'detached' });
+    assert(!(await page.url()).includes('receipt='), `url after backdrop click: ${await page.url()}`);
+    return 'the backdrop closed the drawer';
+  });
+
+  await check('Simulate email adds a receipt and live refresh shows it with countdown badges', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const before = await page.locator('[data-receipt-id]').count();
+    await page.getByRole('button', { name: 'Simulate email receipt' }).click();
+    await page.waitForFunction((n) => document.querySelectorAll('[data-receipt-id]').length > n, before, { timeout: 15_000 });
+    const link = page.locator('a:has-text("View receipt")');
+    await link.waitFor({ state: 'visible' });
+    const newId = (await link.getAttribute('href'))?.match(/receipt=(\d+)/)?.[1];
+    const card = page.locator(`[data-receipt-id="${newId}"]`);
+    assert(await card.locator('[data-tone="amber"]').count() >= 1, 'the new card has no amber countdown');
+    assert(await card.locator('[data-tone="emerald"]').count() >= 1, 'the new card has no emerald countdown');
+    return `receipt #${newId} appeared via live refresh with amber and emerald countdowns`;
+  });
+
+  await check('A PDF dropped on the upload zone is ingested and listed', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const before = await page.locator('[data-receipt-id]').count();
+    const merchant = `Browser Drop Co ${Date.now().toString(36).toUpperCase()}`;
+    // The zone uses a hidden <input type=file>; set it directly, as clicking "choose files".
+    await page.setInputFiles('input[type="file"]', {
+      name: 'dropped.pdf',
+      mimeType: 'application/pdf',
+      buffer: (await import('./fixtures.mjs')).buildPdf([merchant, `Date: ${new Date().toISOString().slice(0, 10)}`, 'Widget  $3.00', 'Total  $3.00']),
+    });
+    await page.waitForFunction((n) => document.querySelectorAll('[data-receipt-id]').length > n, before, { timeout: 30_000 });
+    assert(await page.locator('[data-receipt-id]', { hasText: merchant }).count() === 1, `no card for ${merchant}`);
+    return `uploaded ${merchant}`;
+  });
+
+  await check('Ask My Drawer answers a warranty question and its citation opens the receipt page', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.getByLabel('Your question').fill('When does my headphones warranty expire?');
+    await askSection().getByRole('button', { name: 'Ask', exact: true }).click();
+    const cited = askAnswer().locator('a[href^="/receipts/"]').first();
+    await cited.waitFor({ state: 'visible', timeout: 15_000 });
+    const answer = await askAnswer().innerText();
+    assert(/\d{4}-\d{2}-\d{2}|expires/i.test(answer), `unexpected answer: ${answer.slice(0, 80)}`);
+    await Promise.all([page.waitForURL(/\/receipts\/\d+/), cited.click()]);
+    assert(await page.locator('h1').count() === 1, 'the receipt page has no single h1');
+    return `answer cited a receipt; its link opened ${new URL(page.url()).pathname}`;
+  });
+
+  await check('Ask My Drawer handles a not-found question without citations', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.getByLabel('Your question').fill('Did I buy anything from Zanzibar Kite Works?');
+    await askSection().getByRole('button', { name: 'Ask', exact: true }).click();
+    await askAnswer().filter({ hasText: /couldn.t find|no matching/i }).waitFor({ timeout: 15_000 });
+    assert(await askAnswer().locator('a[href^="/receipts/"]').count() === 0, 'a not-found answer still showed citations');
+    return 'not_found answered with no citations';
+  });
+
+  await check('An unknown receipt shows the themed 404 inside the window', async () => {
+    const response = await page.goto('/receipts/999', { waitUntil: 'networkidle' });
+    assert(response?.status() === 404, `status ${response?.status()}`);
+    await page.getByRole('heading', { level: 1, name: 'Not in your vault' }).waitFor();
+    assert(await page.locator('.bw-window').count() === 1, 'no browser window on the 404 page');
+    assert((await page.getAttribute('html', 'lang')) === 'en', 'the rendered 404 page has no lang');
+    assert((await address()) === 'papertrail://vault/receipts/999', `address bar: ${await address()}`);
+    await page.getByRole('link', { name: 'Back to vault' }).click();
+    await page.waitForURL(base + '/');
+    return 'themed 404, and "Back to vault" works';
+  });
+
+  await check('The calendar export link downloads valid .ics', async () => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const link = page.getByRole('link', { name: /Export upcoming/ });
+    if (await link.count() === 0) return 'no upcoming deadlines to export (skipped)';
+    const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+    const stream = await download.createReadStream();
+    let text = '';
+    for await (const chunk of stream) text += chunk;
+    assert(text.startsWith('BEGIN:VCALENDAR') && text.trimEnd().endsWith('END:VCALENDAR'), 'not a VCALENDAR body');
+    return `downloaded ${download.suggestedFilename()}`;
+  });
+} catch (error) {
+  results.push({ name: 'audit harness', ok: false, detail: error instanceof Error ? error.stack ?? error.message : String(error), ms: 0 });
+} finally {
+  await context.close();
+  await browser.close();
+  await server.stop();
+}
+
+const failed = results.filter((r) => !r.ok);
+for (const r of results) {
+  console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms} ms)`);
+  if (r.detail) console.log(`    ${r.detail}`);
+}
+console.log(`\n${results.length - failed.length}/${results.length} browser checks passed against ${projectDir}`);
+if (failed.length > 0) process.exitCode = 1;

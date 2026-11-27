@@ -1,0 +1,11 @@
+Home Goods Depot
+Date: 2024-09-12
+
+Blender   $59.99
+Toaster   $34.50
+
+Subtotal   $94.49
+Tax   $7.56
+Total   $102.05
+
+Standard return policy applies. See store for details.

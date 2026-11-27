@@ -1,0 +1,452 @@
+@import 'open-glass-ui/styles.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+
+    /* ── Design tokens read from the reference image: a browser window floating over a sky.
+          The values are estimates made by eye, not sampled from pixels. Tailwind's `pt.*` colours
+          (tailwind.config.ts) resolve to these variables, so this block is the single source. ── */
+
+    /* Brand blues, used across the dashboard. */
+    --pt-sky-primary: #2F639D;
+    --pt-primary: #3B74B4;
+    --pt-deep-azure: #255387;
+    --pt-mist: #6B9AD0;
+    --pt-cloud: #F4F7FB;
+    --pt-white: #FFFFFF;
+
+    /* Sky ramp, top of the picture to the horizon. It paints the page until public/bg-sky.jpg exists. */
+    --pt-sky-zenith: #265796;
+    --pt-sky-upper: #3A70B0;
+    --pt-sky-mid: #5A8CC6;
+    --pt-sky-low: #86AEDB;
+    --pt-sky-haze: #B4CDEA;
+    --pt-cloud-lit: #FFFFFF;
+    --pt-cloud-shade: #CDDAEB;
+    --pt-sky-ramp: linear-gradient(180deg, var(--pt-sky-zenith) 0%, var(--pt-sky-upper) 30%, var(--pt-sky-mid) 62%, var(--pt-sky-low) 86%, var(--pt-sky-haze) 100%);
+    /* Outside the window only, as in the reference: dimmer, a darker top-left corner, and softened.
+       The dimming is a background layer rather than a filter, so the sharp copy of the body
+       background that shows at the blurred layer's edges is exactly as dark. */
+    --pt-sky-dim: linear-gradient(rgba(8, 26, 54, 0.14), rgba(8, 26, 54, 0.14));
+    --pt-sky-vignette: radial-gradient(120% 75% at 0% 0%, rgba(18, 56, 112, 0.5), rgba(18, 56, 112, 0) 62%);
+    --pt-backdrop-blur: blur(4px);
+
+    /* Window chrome: neutral greys, as in the reference. */
+    --pt-chrome-strip-top: #E9E9E9;
+    --pt-chrome-strip-bottom: #D6D6D6;
+    --pt-chrome-bar-top: #F4F4F4;
+    --pt-chrome-bar-bottom: #E7E7E7;
+    --pt-chrome-border: #A7A7A7;
+    /* Translucent, so the window outline reads as an edge over both the grey chrome and the sky. */
+    --pt-chrome-frame: rgba(0, 0, 0, 0.28);
+    --pt-chrome-highlight: rgba(255, 255, 255, 0.8);
+    --pt-chrome-icon: #4B4B4B;
+    /* Muted, like the reference's greyed Forward arrow, but dark enough that the working control
+       meets WCAG 1.4.11 (3:1) against the toolbar gradient. */
+    --pt-chrome-icon-muted: #808080;
+    --pt-chrome-text: #333333;
+    --pt-tab-fill: #F4F4F4;
+    --pt-tab-ghost-fill: #E4E4E4;
+    --pt-tab-ghost-border: #B3B3B3;
+    --pt-control-top: #FAFAFA;
+    --pt-control-bottom: #D2D2D2;
+    --pt-control-border: #9C9C9C;
+    --pt-omnibox-bg: #FFFFFF;
+    --pt-omnibox-border: #A9A9A9;
+    --pt-omnibox-text: #222222;
+
+    /* Window geometry. The reference's 18px strip and 19px toolbar, scaled 1.8x to a real window. */
+    --pt-strip-height: 32px;
+    --pt-bar-height: 34px;
+    --pt-window-radius: 8px;
+    --pt-window-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 28px rgba(8, 26, 54, 0.26), 0 12px 24px -4px rgba(8, 26, 54, 0.45), 0 32px 64px -8px rgba(8, 26, 54, 0.4);
+
+    /* Text and status colours. */
+    --pt-ink: #0F1E33;
+    --pt-secondary: #334A66;
+    --pt-active: #0E8A5B;
+    --pt-expiring: #B86B00;
+    --pt-hike: #C42B45;
+    --pt-expired: #5B6E87;
+
+    /* Glass surfaces. The window pane is clear sky now, so cards carry the opacity the frosted
+       window used to add. 0.92 keeps the frosted look (with the blur, saturate, frame and shadow)
+       while every body-text colour clears WCAG AA 4.5:1 over even the darkest part of the sky.
+       Rows nested inside a card (bg-white/55–60) then sit over this, so they are ~0.96 white. */
+    --ogui-glass-bg: rgba(255, 255, 255, 0.92);
+    --ogui-glass-bg-strong: rgba(255, 255, 255, 0.96);
+    --ogui-glass-border: rgba(155, 164, 178, 0.72);
+    --ogui-glass-shadow: 0 18px 55px rgba(37, 83, 135, 0.22);
+    --ogui-glass-blur: 18px;
+    --ogui-glass-radius: 18px;
+  }
+
+  /* No html background: that lets the body's sky propagate to the whole canvas, overscroll included. */
+  body {
+    @apply min-h-screen font-sans antialiased;
+    color: var(--pt-ink);
+    background-color: var(--pt-sky-mid);
+    /* The photo over the sky ramp, under the dimming and the darker corner. layout.tsx sets
+       --pt-sky-photo only when public/bg-sky.jpg exists, so a missing file is never requested. */
+    background-image: var(--pt-sky-dim), var(--pt-sky-vignette), var(--pt-sky-photo, none), var(--pt-sky-ramp);
+    background-position: center bottom;
+    background-size: cover;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  /* The sky outside the window: a blurred copy of the body background, covering the viewport.
+     The window paints the sharp, undimmed sky itself (.bw-window). */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: inherit;
+    filter: var(--pt-backdrop-blur);
+  }
+
+  ::selection {
+    background: rgba(59, 116, 180, 0.25);
+    color: var(--pt-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid rgba(59, 116, 180, 0.62);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-color: var(--pt-mist) transparent;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border shadow-card;
+    border-color: var(--ogui-glass-border);
+    background: var(--ogui-glass-bg);
+    backdrop-filter: blur(var(--ogui-glass-blur)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--ogui-glass-blur)) saturate(135%);
+  }
+
+  .panel-title {
+    @apply flex items-center gap-2 text-sm font-semibold tracking-wide;
+    color: var(--pt-ink);
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-primary {
+    @apply btn;
+    background: var(--pt-primary);
+    color: #fff;
+    box-shadow: 0 5px 14px rgba(37, 83, 135, 0.22);
+  }
+
+  .btn-primary:hover { background: var(--pt-deep-azure); }
+
+  .btn-quiet {
+    @apply btn;
+    border: 1px solid var(--ogui-glass-border);
+    background: rgba(255, 255, 255, 0.5);
+    color: var(--pt-ink);
+  }
+
+  .btn-quiet:hover { background: rgba(255, 255, 255, 0.85); }
+
+  /* ── The browser window over the sky (components/BrowserWindow.tsx) ─────────────────────── */
+
+  /* Exactly one viewport tall: the window has a fixed height and the page scrolls inside its pane,
+     as in a real browser window, so the sky margins above and below it always show. */
+  .bw-stage {
+    --bw-px: 0.5rem;
+    --bw-py: 1.25rem;
+    height: 100vh;
+    height: 100svh;
+    padding: var(--bw-py) var(--bw-px);
+  }
+
+  /* The reference leaves 12.5% of the width and 8.5% of the height around the window. The side
+     margin only widens from 1280px: below that the dashboard's two-column card grid needs the room. */
+  @media (min-width: 640px) {
+    .bw-stage { --bw-px: 1.5rem; --bw-py: 2.5rem; }
+  }
+  @media (min-width: 1024px) {
+    .bw-stage { --bw-px: clamp(1.5rem, 3vw, 3rem); --bw-py: clamp(2rem, 8vh, 5.5rem); }
+  }
+  @media (min-width: 1280px) {
+    .bw-stage { --bw-px: clamp(3rem, 10vw, 11.25rem); }
+  }
+
+  .bw-window {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-width: 1440px;
+    height: 100%;
+    margin-inline: auto;
+    overflow: hidden;
+    /* Makes the window the containing block for the receipt drawer and its scrim (position: fixed),
+       so they cover exactly the visible window and stay put while the pane scrolls behind them. */
+    contain: layout;
+    border: 1px solid var(--pt-chrome-frame);
+    border-radius: var(--pt-window-radius) var(--pt-window-radius) 0 0;
+    /* The sharp sky, with no darkening. It is fixed to the viewport like the body's copy, so the
+       clouds line up across the window edge. The pane (.bw-pane) is clear and shows it. */
+    background-color: var(--pt-sky-mid);
+    background-image: var(--pt-sky-photo, none), var(--pt-sky-ramp);
+    background-position: center bottom;
+    background-size: cover;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    background-clip: padding-box;
+    box-shadow: var(--pt-window-shadow);
+  }
+
+  .bw-strip {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    flex: none;
+    gap: 6px;
+    height: var(--pt-strip-height);
+    padding: 0 10px 0 9px;
+    background: linear-gradient(180deg, var(--pt-chrome-strip-top), var(--pt-chrome-strip-bottom));
+    box-shadow: inset 0 1px 0 var(--pt-chrome-highlight);
+    color: var(--pt-chrome-text);
+    font: 12px/1 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+    user-select: none;
+  }
+
+  .bw-controls {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: 5px;
+    margin-right: 12px;
+  }
+
+  .bw-controls i {
+    display: block;
+    width: 13px;
+    height: 13px;
+    border: 1px solid var(--pt-control-border);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, var(--pt-control-top), var(--pt-control-bottom));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+
+  .bw-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 1 180px;
+    gap: 8px;
+    min-width: 96px;
+    height: 28px;
+    /* The last pixel row sits over the toolbar's top border, so the tab and the bar read as one. */
+    margin-bottom: -1px;
+    padding: 0 24px 1px 26px;
+  }
+
+  .bw-tab-shape,
+  .bw-newtab-shape {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .bw-tab-fill { fill: var(--pt-tab-fill); }
+  .bw-tab-edge,
+  .bw-newtab-edge { fill: none; stroke: var(--pt-chrome-border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .bw-newtab-fill { fill: var(--pt-tab-ghost-fill); }
+  .bw-newtab-edge { stroke: var(--pt-tab-ghost-border); }
+
+  .bw-tab-title {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--pt-chrome-text);
+  }
+
+  .bw-tab-close {
+    position: relative;
+    flex: none;
+    width: 11px;
+    height: 11px;
+    color: #6F6F6F;
+  }
+
+  .bw-newtab {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #8A8A8A;
+    cursor: pointer;
+  }
+
+  .bw-newtab-plus { position: relative; width: 11px; height: 11px; opacity: 0.55; }
+
+  .bw-expand {
+    flex: none;
+    align-self: center;
+    margin-left: auto;
+    width: 12px;
+    height: 12px;
+    color: #7B7B7B;
+  }
+
+  .bw-toolbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 2px;
+    height: var(--pt-bar-height);
+    padding: 0 10px;
+    border-top: 1px solid var(--pt-chrome-border);
+    border-bottom: 1px solid var(--pt-chrome-border);
+    background: linear-gradient(180deg, var(--pt-chrome-bar-top), var(--pt-chrome-bar-bottom));
+    color: var(--pt-chrome-icon);
+    font-family: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  }
+
+  .bw-btn {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--pt-chrome-icon);
+    cursor: pointer;
+  }
+
+  .bw-btn:hover { background: rgba(0, 0, 0, 0.07); }
+  .bw-btn:active { background: rgba(0, 0, 0, 0.12); }
+  /* Forward looks disabled, as in the reference, and still works. Hover shows that it does. */
+  .bw-btn-muted { color: var(--pt-chrome-icon-muted); }
+  .bw-btn-muted:hover { color: var(--pt-chrome-icon); }
+  .bw-icon { width: 15px; height: 15px; }
+
+  .bw-omnibox {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+    margin: 0 6px;
+    border: 1px solid var(--pt-omnibox-border);
+    border-top-color: #9E9E9E;
+    border-radius: 3px;
+    background: var(--pt-omnibox-bg);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.09);
+  }
+
+  .bw-omnibox:focus-within {
+    border-color: #5A94E0;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.09), 0 0 0 2px rgba(90, 148, 224, 0.45);
+  }
+
+  .bw-address {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--pt-omnibox-text);
+    font: 700 14px/1 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+    /* The focus ring is drawn on .bw-omnibox, which is the visible box. */
+    outline: none;
+  }
+
+  /* The clear pane: sky shows through it. It grows so a short page still fills the window. */
+  .bw-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Keeps the content width steady when new receipts make the pane start to scroll. */
+    scrollbar-gutter: stable;
+  }
+
+  /* Printing an inner scroller would cut the page at the window's height. */
+  @media print {
+    body::before { display: none; }
+    .bw-stage { height: auto; padding: 0; }
+    .bw-window { height: auto; overflow: visible; box-shadow: none; }
+    .bw-pane { overflow: visible; }
+  }
+
+  .bw-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 8px;
+    z-index: 50;
+    width: min(92vw, 30rem);
+    /* The window has a fixed height and clips overflow, so the menu must fit below the toolbar. */
+    max-height: calc(100vh - 2 * var(--bw-py) - var(--pt-strip-height) - var(--pt-bar-height) - 16px);
+    max-height: calc(100svh - 2 * var(--bw-py) - var(--pt-strip-height) - var(--pt-bar-height) - 16px);
+    padding: 16px;
+    overflow-y: auto;
+    border: 1px solid var(--pt-chrome-border);
+    border-radius: 6px;
+    background: rgba(250, 250, 250, 0.97);
+    box-shadow: 0 12px 32px rgba(8, 26, 54, 0.35);
+    color: var(--pt-secondary);
+    font-size: 12px;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  /* Neutral chrome gradient, shared with the receipt drawer's address strip. */
+  .bw-chrome-bar {
+    background: linear-gradient(180deg, var(--pt-chrome-bar-top), var(--pt-chrome-bar-bottom));
+  }
+
+  @media (max-width: 639px) {
+    .bw-newtab,
+    .bw-expand { display: none; }
+    .bw-controls { margin-right: 10px; }
+    .bw-tab { flex-basis: 150px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

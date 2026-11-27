@@ -1,0 +1,16 @@
+node_modules/
+.next/
+data/
+coverage/
+.open-next/
+.wrangler/
+.dev.vars
+cloudflare-env.d.ts
+inbox-drop/.failed/
+.env
+.env.local
+*.db
+.DS_Store
+# Tesseract language data (about 5 MB): a download cache or a local OCR_LANG_PATH copy.
+*.traineddata
+*.traineddata.gz

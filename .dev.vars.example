@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `npm run cf:preview`; never commit the real file.
+PAPERTRAIL_RUNTIME=cloudflare
+PAPERTRAIL_DEMO_MODE=true
+# Optional. Prefer `npx wrangler secret put PAPERTRAIL_SHARE_TOKEN` for deployed Workers.
+# PAPERTRAIL_SHARE_TOKEN=replace-with-a-random-secret-of-at-least-16-characters

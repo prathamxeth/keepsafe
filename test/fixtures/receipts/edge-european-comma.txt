@@ -1,0 +1,9 @@
+Elektro Schmidt
+Date: 14.03.2024
+
+Kaffeemaschine   1.299,00 €
+2 x Kaffeebohnen   19,90 €
+
+Subtotal   1.318,90 €
+VAT (19%)   250,59 €
+Total   1.569,49 €

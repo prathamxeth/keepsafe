@@ -1,0 +1,9 @@
+{
+  "name": "motion",
+  "version": "0.0.0-papertrail",
+  "description": "Offline-compatible motion/react facade for PaperTrail",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": "./index.js", "./react": { "types": "./react.d.ts", "default": "./react.js" } },
+  "peerDependencies": { "react": ">=18" }
+}

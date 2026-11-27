@@ -1,0 +1,7 @@
+Corner Cafe
+Date: 2024-05-01
+
+Latte   $3.50
+Croissant   $4.25
+
+Total   $#.##

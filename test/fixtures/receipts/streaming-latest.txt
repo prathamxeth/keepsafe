@@ -1,0 +1,13 @@
+StreamFlix, Inc.
+Subscription invoice
+Invoice #SF-2024-03-0187
+Invoice date: 2024-03-16
+Billing period: Mar 16, 2024 - Apr 15, 2024
+Next billing date: 2024-04-16
+
+Premium Plan - Mar 2024   $17.99
+
+Total   $17.99
+
+Paid with Visa ****4242
+Your subscription renews automatically each month. Cancel anytime.

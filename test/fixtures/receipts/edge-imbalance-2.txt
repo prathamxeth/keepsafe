@@ -1,0 +1,9 @@
+Ace Hardware
+Date: 2024-05-18
+
+Claw Hammer   $12.00
+Box of Nails   $8.00
+
+Subtotal   $20.00
+Tax   $1.00
+Total   $21.02

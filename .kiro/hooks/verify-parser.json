@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "verify-receipt-math-and-dates",
+      "description": "Runs receipt math, deadline and property tests whenever lib, parser, utils or test files are saved.",
+      "trigger": "PostFileSave",
+      "matcher": "(^|/)(src/)?(lib|parser|utils|test)/.*\\.(ts|tsx)$",
+      "action": {
+        "type": "command",
+        "command": "npm test -- --run"
+      }
+    }
+  ]
+}

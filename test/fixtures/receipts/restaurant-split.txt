@@ -1,0 +1,22 @@
+The Copper Kettle
+Table 12   Server: Dana
+Date: 2024-04-06
+
+Guest 1
+1 x Margherita Pizza   $14.00
+1 x Caesar Salad   $9.50
+Guest 1 subtotal   $23.50
+
+Guest 2
+1 x Linguine Vongole   $19.00
+2 x Sparkling Water   $7.00
+Guest 2 subtotal   $26.00
+
+Subtotal   $49.50
+Tax (8%)   $3.96
+Gratuity (18%)   $8.91
+Total   $62.37
+
+Split evenly between 2 guests
+Guest 1 owes   $31.19
+Guest 2 owes   $31.18

@@ -1,0 +1,48 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "0.1 Standardize the repository on Node `v22.23.5`": [
+      {
+        "executionId": "dfb705cd-7d0b-4c46-a394-7bb54eaf7c15",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795736282310
+      },
+      {
+        "executionId": "dfb705cd-7d0b-4c46-a394-7bb54eaf7c15",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795736468290
+      }
+    ],
+    "0.2 Checkpoint - verify the runtime before native SQLite work": [
+      {
+        "executionId": "86031340-f5ff-4dbb-933d-1e28b2719b18",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795736713376
+      },
+      {
+        "executionId": "86031340-f5ff-4dbb-933d-1e28b2719b18",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795736818564
+      }
+    ],
+    "1.1 Replace the legacy passphrase encryption with portable Web Crypto envelope primitives": [
+      {
+        "executionId": "df327111-96c3-4bbe-93e3-9725e0dd90fb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795737145671
+      },
+      {
+        "executionId": "df327111-96c3-4bbe-93e3-9725e0dd90fb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795737453506
+      }
+    ],
+    "1.2 Implement browser-memory key lifecycle and inactivity cleanup": [
+      {
+        "executionId": "df327111-96c3-4bbe-93e3-9725e0dd90fb",
+        "chatSessionId": "sess_8856ca3c-e9ba-4bd9-ac68-62886d315f0e",
+        "timestamp": 1795737458634
+      }
+    ]
+  }
+}
