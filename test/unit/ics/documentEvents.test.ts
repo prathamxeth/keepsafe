@@ -21,7 +21,7 @@ const triggers = (ics: string): string[] => lines(ics).filter((l) => l.startsWit
 describe('buildCalendar with a document event', () => {
   it('writes one all-day event with three VALARMs at 90, 30 and 7 days, in that order', () => {
     const out = lines(buildCalendar([doc]));
-    expect(out.slice(0, 5)).toEqual(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PaperTrail//Vault 1.0//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']);
+    expect(out.slice(0, 5)).toEqual(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KeepSafe//Vault 1.0//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']);
     const event = out.slice(out.indexOf('BEGIN:VEVENT'), out.indexOf('END:VEVENT') + 1);
     expect(event).toEqual([
       'BEGIN:VEVENT',

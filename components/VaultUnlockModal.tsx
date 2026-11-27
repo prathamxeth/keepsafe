@@ -80,7 +80,7 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
       onClose();
       return;
     } catch {
-      setError('Could not reach the vault. Is PaperTrail still running?');
+      setError('Could not reach the vault. Is KeepSafe still running?');
     } finally {
       setBusy(false);
     }

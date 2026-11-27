@@ -1,9 +1,9 @@
-// Logic of GET /llms.txt: a short, stable description of PaperTrail for AI agents and tools that
+// Logic of GET /llms.txt: a short, stable description of KeepSafe for AI agents and tools that
 // read llms.txt (https://llmstxt.org). It names the pages, the API, the receipt shape and the
 // same-origin rules, so an agent can use the vault without scraping the UI. It describes the API
 // only, never vault data, so the middleware serves it without a token.
 
-export const LLMS_TXT = `# PaperTrail
+export const LLMS_TXT = `# KeepSafe
 
 > A local-first vault for receipts, bills and warranties. It ingests PDF, PNG and JPEG receipts and
 > emailed receipts, extracts the merchant, date, line items, tax, tip and total as exact integer

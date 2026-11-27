@@ -77,7 +77,7 @@ export function DropZone() {
       setResults(files.map((f) => (f.size > MAX_UPLOAD_BYTES ? local(f) : server[next++])));
       if (server.some((r) => r.status === 'created' || r.status === 'needs_review')) router.refresh();
     } catch {
-      setError('Could not reach the vault. Is PaperTrail still running?');
+      setError('Could not reach the vault. Is KeepSafe still running?');
     } finally {
       setBusy(false);
     }

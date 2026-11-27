@@ -118,7 +118,7 @@ describe('no second browser window is drawn over the picture', () => {
     expect(html.match(/class="pane-scroll"/g)).toHaveLength(1);
     expect(html.indexOf('class="pane-frame"')).toBeLessThan(html.indexOf('class="pane-scroll"'));
     expect(html.indexOf('class="pane-scroll"')).toBeLessThan(html.indexOf('id="page"'));
-    expect(html).not.toMatch(/role="toolbar"|papertrail-address|PaperTrail Vault|\bbw-[a-z]/);
+    expect(html).not.toMatch(/role="toolbar"|papertrail-address|KeepSafe Vault|\bbw-[a-z]/);
     expect(html).toMatch(/<body>/);
   });
 });

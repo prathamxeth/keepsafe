@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { HeaderStatusControls } from '@/components/HeaderStatusControls';
+import { SiteHeader } from '@/components/SiteHeader';
 
 describe('HeaderStatusControls', () => {
   it('places a compact Devices disclosure beside the Live status badge', () => {
@@ -17,6 +18,12 @@ describe('HeaderStatusControls', () => {
     expect(html).toContain('aria-controls="devices-panel"');
     // The pairing instructions are mounted only after the disclosure is opened in the browser.
     expect(html).not.toContain('Connect devices &amp; OS');
+  });
+
+  it('uses the KeepSafe product name in the main header', () => {
+    const html = renderToString(createElement(SiteHeader, { brandHeading: true }));
+    expect(html).toContain('KeepSafe');
+    expect(html).not.toContain('PaperTrail');
   });
 
   it('opens the pairing instructions as a foreground pane modal with backdrop and Escape cleanup', () => {

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 /**
- * The Web App Manifest. Once PaperTrail is installed as an app in a Chromium browser (Chrome,
+ * The Web App Manifest. Once KeepSafe is installed as an app in a Chromium browser (Chrome,
  * Edge, Samsung Internet on Android; Chrome or Edge on ChromeOS and Windows), `share_target`
  * registers it in the OS share sheet, so shared PDFs, images and text post to the ingest endpoint.
  *
@@ -12,12 +12,12 @@ import type { MetadataRoute } from 'next';
  *     webkit.org/b/194593). On Apple devices the Shortcut in the README posts to the same endpoint.
  *
  * Everything stays local: `start_url` and the share action are same-origin paths on the machine
- * running PaperTrail.
+ * running KeepSafe.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'PaperTrail Vault',
-    short_name: 'PaperTrail',
+    name: 'KeepSafe Vault',
+    short_name: 'KeepSafe',
     description: 'A local-first vault for receipts, bills and warranties.',
     id: '/',
     start_url: '/',

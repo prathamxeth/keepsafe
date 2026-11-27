@@ -44,7 +44,7 @@ export function SimulateEmailButton() {
         setOutcome({ tone: 'error', text: reason ? `Not added: ${ingestReasonLabel(reason)}.` : 'The email could not be processed.' });
       }
     } catch {
-      setOutcome({ tone: 'error', text: 'Could not reach the vault. Is PaperTrail still running?' });
+      setOutcome({ tone: 'error', text: 'Could not reach the vault. Is KeepSafe still running?' });
     } finally {
       setBusy(false);
     }

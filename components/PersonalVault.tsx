@@ -5,6 +5,7 @@ import { Badge, Button, Glass, Input } from 'open-glass-ui';
 import { CalendarPlus, Download, Eye, EyeOff, FileKey, IdCard, KeyRound, Lock, LoaderCircle, ShieldCheck, TriangleAlert, Upload } from 'lucide-react';
 import { DOC_TYPE_LABELS, REVIEW_LABELS, type PersonalDocumentDetails, type PersonalDocumentSummary } from '@/lib/documents/types';
 import { validateDocumentFile, MAX_RAW_UPLOAD_BYTES } from '@/lib/documents/fileValidation';
+import { PdfUnlockError, createBrowserPdfUnlocker, isPasswordProtectedPdf } from '@/lib/documents/pdfUnlock';
 import { serializeSensitivePayload } from '@/lib/documents/domain';
 import { encryptPayload, toBase64 } from '@/lib/security/vaultCrypto';
 import { PERSONAL_DOC_TYPES, type PersonalDocType } from '@/lib/extract/personalDoc';
@@ -18,6 +19,7 @@ import { useVaultUnlocked } from './useVaultSession';
 import { VaultUnlockModal } from './VaultUnlockModal';
 
 const MAX_UPLOAD_BYTES = MAX_RAW_UPLOAD_BYTES;
+const PDF_UNLOCKER = createBrowserPdfUnlocker();
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
 
 const UPLOAD_ERRORS: Readonly<Record<string, string>> = {
@@ -59,7 +61,7 @@ export function PersonalVault() {
       if (!res.ok || !Array.isArray(body?.documents)) setListError('The documents could not be loaded.');
       else setDocs(body.documents);
     } catch {
-      setListError('Could not reach the vault. Is PaperTrail still running?');
+      setListError('Could not reach the vault. Is KeepSafe still running?');
     } finally {
       setLoading(false);
     }
@@ -163,6 +165,17 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // This value is never a form field, request header, URL value, or server prop. It exists only in
+  // this client component long enough for PDF.js to unlock an encrypted PDF in browser memory.
+  const [pdfPassword, setPdfPassword] = useState('');
+
+  function pdfUnlockMessage(error: unknown): string {
+    if (!(error instanceof PdfUnlockError)) return 'The PDF could not be unlocked in this browser.';
+    if (error.code === 'password_required') return 'This PDF is password-protected. Enter its password and try again.';
+    if (error.code === 'wrong_password') return 'That PDF password did not unlock the file.';
+    if (error.code === 'browser_only') return 'PDF password unlock is available only in a browser.';
+    return 'The PDF could not be unlocked. Try another copy of the file.';
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -174,31 +187,80 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
       setNotice({ tone: 'error', text: 'Unlock the browser vault and choose a PDF, PNG or JPEG file.' });
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const validation = validateDocumentFile(bytes);
-    if (!validation.ok) { setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The file is larger than 1,468,006 bytes.' : 'Only PDF, PNG and JPEG files identified by magic bytes are accepted.' }); return; }
-    if (bytes.length > MAX_UPLOAD_BYTES) { setNotice({ tone: 'error', text: 'The file is larger than 1,468,006 bytes.' }); return; }
-    const docType = String(data.get('doc_type') ?? 'other') === 'auto' ? 'other' : String(data.get('doc_type'));
-    const expires = String(data.get('expires_on') ?? '').trim() || null;
-    const reminders = String(data.get('reminder_days') ?? '90,30,7').split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x));
-    const plaintext = serializeSensitivePayload({ version: 1, identifier: null, identifierValid: null, dateOfBirth: null, address: null, notes: null, originalFilename: null, mrz: null, bytes: toBase64(bytes) });
-    const encrypted = await encryptPayload(dek, plaintext, new TextEncoder().encode(JSON.stringify({ vaultId: 'default', purpose: 'document' })));
-    plaintext.fill(0); bytes.fill(0);
-    const country = String(data.get('country_code') ?? 'IN');
-    const bodyInput = { vault_id: 'default', country_code: country, doc_type: docType, title: String(data.get('title') ?? '').trim() || undefined, holder_profile: 'Self', holder_name: null, identifier_masked: '[REDACTED]', encrypted_payload: toBase64(encrypted.ciphertext), iv: toBase64(encrypted.iv), mime_type: validation.value.mimeType, issued_on: null, expires_on: expires, reminder_days: reminders, needs_review: expires === null, review_reasons: expires === null ? ['missing_expiry'] : [] };
+
     setBusy(true);
     setNotice(null);
+    let bytes: Uint8Array | null = null;
     try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+      let validation = validateDocumentFile(bytes);
+      if (!validation.ok) {
+        setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The file is larger than 1,468,006 bytes.' : 'Only PDF, PNG and JPEG files identified by magic bytes are accepted.' });
+        return;
+      }
+
+      if (validation.value.extension === 'pdf' && isPasswordProtectedPdf(bytes)) {
+        try {
+          const unlocked = await PDF_UNLOCKER.unlock(bytes, pdfPassword);
+          bytes.fill(0); // discard the original encrypted-PDF copy before serializing the output.
+          bytes = unlocked;
+        } catch (error) {
+          setNotice({ tone: 'error', text: pdfUnlockMessage(error) });
+          return;
+        }
+        validation = validateDocumentFile(bytes);
+        if (!validation.ok) {
+          setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The unlocked PDF is larger than 1,468,006 bytes.' : 'The unlocked PDF could not be validated.' });
+          return;
+        }
+      }
+
+      const docType = String(data.get('doc_type') ?? 'other') === 'auto' ? 'other' : String(data.get('doc_type'));
+      const expires = String(data.get('expires_on') ?? '').trim() || null;
+      const reminders = String(data.get('reminder_days') ?? '90,30,7').split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x));
+      const plaintext = serializeSensitivePayload({ version: 1, identifier: null, identifierValid: null, dateOfBirth: null, address: null, notes: null, originalFilename: null, mrz: null, bytes: toBase64(bytes) });
+      const encrypted = await encryptPayload(dek, plaintext, new TextEncoder().encode(JSON.stringify({ vaultId: 'default', purpose: 'document' })));
+      plaintext.fill(0);
+      const country = String(data.get('country_code') ?? 'IN');
+      // Only encrypted bytes and allow-listed metadata leave this component. The PDF password and
+      // original encrypted PDF are never included in this body, headers, URLs, or logs.
+      const bodyInput = {
+        vault_id: 'default',
+        country_code: country,
+        doc_type: docType,
+        title: String(data.get('title') ?? '').trim() || undefined,
+        holder_profile: 'Self',
+        holder_name: null,
+        identifier_masked: '[REDACTED]',
+        encrypted_payload: toBase64(encrypted.ciphertext),
+        iv: toBase64(encrypted.iv),
+        mime_type: validation.value.mimeType,
+        issued_on: null,
+        expires_on: expires,
+        reminder_days: reminders,
+        needs_review: expires === null,
+        review_reasons: expires === null ? ['missing_expiry'] : [],
+      };
+      encrypted.ciphertext.fill(0);
+      encrypted.iv.fill(0);
+
       const res = await fetch('/api/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyInput) });
       const body = (await res.json().catch(() => null)) as { status?: string; reason?: string; review_reasons?: Array<keyof typeof REVIEW_LABELS> } | null;
       if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added and encrypted in the browser.' });
       else if (body?.status === 'needs_review') setNotice({ tone: 'review', text: 'Added and encrypted, but it needs review.' });
       else if (body?.status === 'duplicate') setNotice({ tone: 'review', text: 'This file is already in the vault.' });
       else setNotice({ tone: 'error', text: UPLOAD_ERRORS[body?.reason ?? ''] ?? 'The document could not be added.' });
-      if (res.ok) { form.current?.reset(); await onAdded(); }
+      if (res.ok) {
+        form.current?.reset();
+        await onAdded();
+      }
     } catch {
-      setNotice({ tone: 'error', text: 'Could not reach the vault. Is PaperTrail still running?' });
-    } finally { setBusy(false); }
+      setNotice({ tone: 'error', text: 'Could not reach the KeepSafe vault. Is it still running?' });
+    } finally {
+      bytes?.fill(0);
+      setPdfPassword('');
+      setBusy(false);
+    }
   }
 
   const field = 'block text-xs font-medium text-[#334A66]';
@@ -213,6 +275,19 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
         <label className={`${field} sm:col-span-2`} htmlFor="doc-file">
           File (PDF, PNG or JPEG)
           <Input id="doc-file" name="file" type="file" accept={ACCEPT} required className={input} />
+        </label>
+        <label className={field} htmlFor="doc-pdf-password">
+          PDF password <span className="font-normal text-[#5B6E87]">(only for encrypted PDFs)</span>
+          <Input
+            id="doc-pdf-password"
+            type="password"
+            value={pdfPassword}
+            onChange={(event) => setPdfPassword(event.target.value)}
+            autoComplete="current-password"
+            maxLength={256}
+            className={input}
+          />
+          <span className="mt-1 block font-normal text-[#5B6E87]">Used only in this browser and cleared after unlock.</span>
         </label>
         <label className={field} htmlFor="doc-country">
           Country

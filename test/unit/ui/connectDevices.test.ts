@@ -23,6 +23,8 @@ describe('Web App Manifest', () => {
     });
     expect(m.display).toBe('standalone');
     expect(m.start_url).toBe('/');
+    expect(m.name).toBe('KeepSafe Vault');
+    expect(m.short_name).toBe('KeepSafe');
   });
 
   it('lists the 192px and 512px icons Chromium needs to install, and every icon file exists', () => {

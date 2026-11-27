@@ -92,7 +92,7 @@ describe('middleware optional whole-app authentication', () => {
     enableToken();
     const api = await middleware(request('/api/calendar.ics'));
     expect(api.status).toBe(401);
-    expect(api.headers.get('www-authenticate')).toBe('Bearer realm="PaperTrail"');
+    expect(api.headers.get('www-authenticate')).toBe('Bearer realm="KeepSafe"');
     expect(api.headers.get('cache-control')).toBe('no-store');
     expect(await api.json()).toEqual({ error: 'unauthorized' });
 

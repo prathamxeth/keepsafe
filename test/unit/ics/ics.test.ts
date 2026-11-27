@@ -21,7 +21,7 @@ describe('buildCalendar', () => {
       [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
-        'PRODID:-//PaperTrail//Vault 1.0//EN',
+        'PRODID:-//KeepSafe//Vault 1.0//EN',
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
         'BEGIN:VEVENT',

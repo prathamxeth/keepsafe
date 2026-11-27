@@ -136,7 +136,7 @@ export function buildCalendar(events: Array<IcsEvent | DocumentIcsEvent>): strin
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//PaperTrail//Vault 1.0//EN',
+    'PRODID:-//KeepSafe//Vault 1.0//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     ...events.flatMap((e) => (isDocumentEvent(e) ? documentEventLines(e) : eventLines(e))),

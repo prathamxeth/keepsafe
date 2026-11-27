@@ -49,7 +49,7 @@ export const DEVICE_GUIDES: readonly DeviceGuide[] = [
     id: 'android',
     title: 'Android: installed app share target',
     detail:
-      'Chrome installs apps only from a secure origin. Serve PaperTrail over HTTPS with a certificate the phone trusts, or for a home network enable this flag for http://<computer>:3000. With PAPERTRAIL_SHARE_TOKEN set, first open /?token=<URL-encoded-token> in Chrome to set the app cookie and clear the address, then install and share.',
+      'Chrome installs apps only from a secure origin. Serve KeepSafe over HTTPS with a certificate the phone trusts, or for a home network enable this flag for http://<computer>:3000. With PAPERTRAIL_SHARE_TOKEN set, first open /?token=<URL-encoded-token> in Chrome to set the app cookie and clear the address, then install and share.',
     command: 'chrome://flags/#unsafely-treat-insecure-origin-as-secure',
   },
   {
@@ -62,13 +62,13 @@ export const DEVICE_GUIDES: readonly DeviceGuide[] = [
   {
     id: 'linux',
     title: 'Linux: Open With (GNOME, KDE)',
-    detail: 'Keeps the server running as a systemd user service and adds PaperTrail Vault to Open With for PDF, PNG and JPEG files.',
+    detail: 'Keeps the server running as a systemd user service and adds KeepSafe Vault to Open With for PDF, PNG and JPEG files.',
     command: 'npm run build && sh scripts/desktop/install-linux.sh',
   },
   {
     id: 'windows',
     title: 'Windows: Send To',
-    detail: 'Adds a PaperTrail Vault shortcut to Send To. Right-click receipts, then Send to > PaperTrail Vault while PaperTrail is running.',
+    detail: 'Adds a KeepSafe Vault shortcut to Send To. Right-click receipts, then Send to > KeepSafe Vault while KeepSafe is running.',
     command: 'powershell -ExecutionPolicy Bypass -File scripts\\desktop\\install-windows.ps1',
   },
 ];
@@ -116,7 +116,7 @@ export function ConnectDevicesPanel() {
       <div>
         <h2 className="text-base font-semibold text-[#0F1E33]">Connect devices &amp; OS</h2>
         <p className="mt-1 text-xs leading-relaxed text-[#4E6784]">
-          Everything stays on your network: phones and other computers post to this PaperTrail server directly.
+          Everything stays on your network: phones and other computers post to this KeepSafe server directly.
         </p>
       </div>
       <ul className="grid gap-2">
@@ -152,7 +152,7 @@ export function ConnectDevicesPanel() {
         {copied === null ? '' : copied.ok ? 'Command copied.' : 'Copy failed. Select the command text instead.'}
       </p>
       <p className="text-[11px] leading-relaxed text-[#5B6E87]">
-        Optional vault token: start PaperTrail with PAPERTRAIL_SHARE_TOKEN (16+ characters) to protect the dashboard and every API.
+        Optional vault token: start KeepSafe with PAPERTRAIL_SHARE_TOKEN (16+ characters) to protect the dashboard and every API.
         Shortcuts and curl send it as X-PaperTrail-Token. An Android browser share target cannot send that header, so first open
         /?token=&lt;URL-encoded-token&gt; in the same browser or installed app. It sets an HttpOnly, SameSite=Lax cookie and redirects
         to the clean address before sharing.

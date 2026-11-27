@@ -33,7 +33,7 @@ export function toDocumentEvent(row: ExpiryRow, withAlarms: boolean): DocumentIc
     documentId: row.id,
     date: row.expires_on,
     summary: `${label} expires${row.identifier_masked !== null ? ` (${row.identifier_masked})` : ''}`,
-    description: `Personal document for ${row.holder_profile}.${row.needs_review ? ' Its details need review in PaperTrail.' : ''}`,
+    description: `Personal document for ${row.holder_profile}.${row.needs_review ? ' Its details need review in KeepSafe.' : ''}`,
     dtstamp: toDtstamp(row.created_at),
     reminderDays: withAlarms ? row.reminder_days : [],
     label,

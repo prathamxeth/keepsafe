@@ -304,7 +304,7 @@ try {
     const { res, text } = await get('/llms.txt');
     assert(res.status === 200, `GET /llms.txt returned ${res.status}`);
     assert(/^text\/(plain|markdown)/.test(res.headers.get('content-type') ?? ''), `content type ${res.headers.get('content-type')}`);
-    assert(text.startsWith('# PaperTrail'), 'it does not start with "# PaperTrail"');
+    assert(text.startsWith('# KeepSafe'), 'it does not start with "# KeepSafe"');
     for (const endpoint of ['/receipts/', '/api/ask', '/api/calendar.ics', '/manifest.webmanifest', '/api/ingest/upload', '/api/ingest/email', '/api/vault/version']) {
       assert(text.includes(endpoint), `it does not mention ${endpoint}`);
     }

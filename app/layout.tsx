@@ -8,7 +8,7 @@ import './globals.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'PaperTrail',
+  title: 'KeepSafe',
   description: 'A local-first vault for receipts, bills and warranties.',
   // Without this the browser asks for /favicon.ico, which does not exist, and logs a 404.
   icons: { icon: '/icon.svg' },

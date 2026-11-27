@@ -61,7 +61,7 @@ export function AskBar() {
       } else if (res.status === 400) setState({ kind: 'error', message: `Ask a question of 1 to ${MAX_QUESTION_LENGTH} characters.` });
       else setState({ kind: 'error', message: 'Something went wrong while answering.' });
     } catch {
-      setState({ kind: 'error', message: 'Could not reach the vault. Is PaperTrail still running?' });
+      setState({ kind: 'error', message: 'Could not reach the vault. Is KeepSafe still running?' });
     }
   }
 

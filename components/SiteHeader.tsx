@@ -18,7 +18,7 @@ export function SiteHeader({ children, brandHeading = false }: SiteHeaderProps) 
           <Archive aria-hidden="true" className="h-5 w-5" />
         </span>
         <span>
-          <BrandName className="text-lg font-semibold leading-tight text-[#0F1E33]">PaperTrail</BrandName>
+          <BrandName className="text-lg font-semibold leading-tight text-[#0F1E33]">KeepSafe</BrandName>
           <span className="block text-xs text-[#4E6784]">From paper graveyard to living vault</span>
         </span>
       </Link>

@@ -44,7 +44,7 @@ function presentedCredential(request: NextRequest): Credential | null {
     return { source: 'query', value: request.nextUrl.searchParams.get(TOKEN_QUERY_PARAM) ?? '' };
   }
 
-  // Only a Bearer value is a PaperTrail credential. Another scheme (Basic auth added by a reverse
+  // Only a Bearer value is a KeepSafe credential. Another scheme (Basic auth added by a reverse
   // proxy, for example) is not ours, so it must not override a valid session cookie.
   const bearer = bearerToken(request.headers.get('authorization'));
   if (bearer !== null) return { source: 'authorization', value: bearer };
@@ -89,13 +89,13 @@ function htmlEscape(value: string): string {
 }
 
 function unauthorizedResponse(request: NextRequest): NextResponse {
-  const headers = { 'Cache-Control': 'no-store', 'WWW-Authenticate': 'Bearer realm="PaperTrail"' };
+  const headers = { 'Cache-Control': 'no-store', 'WWW-Authenticate': 'Bearer realm="KeepSafe"' };
   if (isApiPath(request.nextUrl.pathname)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers });
   }
 
   const action = htmlEscape(request.nextUrl.pathname);
-  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PaperTrail access required</title><style>${SIGN_IN_CSS}</style></head><body><main><h1>PaperTrail</h1><p>This vault needs an access token.</p><form method="get" action="${action}"><label for="token">Access token</label><input id="token" name="token" type="password" autocomplete="current-password" autofocus required><button type="submit">Open vault</button></form></main></body></html>`;
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KeepSafe access required</title><style>${SIGN_IN_CSS}</style></head><body><main><h1>KeepSafe</h1><p>This vault needs an access token.</p><form method="get" action="${action}"><label for="token">Access token</label><input id="token" name="token" type="password" autocomplete="current-password" autofocus required><button type="submit">Open vault</button></form></main></body></html>`;
   return new NextResponse(body, { status: 401, headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -124,7 +124,7 @@ function invalidConfigurationResponse(request: NextRequest): NextResponse {
   if (isApiPath(request.nextUrl.pathname)) {
     return NextResponse.json({ error: 'auth_configuration_error' }, { status: 500, headers });
   }
-  return new NextResponse('<!doctype html><title>PaperTrail configuration error</title><p>PaperTrail access-token configuration is invalid.</p>', {
+  return new NextResponse('<!doctype html><title>KeepSafe configuration error</title><p>KeepSafe access-token configuration is invalid.</p>', {
     status: 500,
     headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
   });

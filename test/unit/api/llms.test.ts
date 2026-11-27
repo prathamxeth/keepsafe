@@ -11,7 +11,7 @@ describe('GET /llms.txt', () => {
     const body = await res.text();
     expect(body).toBe(LLMS_TXT);
     // llmstxt.org: an H1 with the name, then a blockquote summary.
-    expect(body.startsWith('# PaperTrail\n\n> ')).toBe(true);
+    expect(body.startsWith('# KeepSafe\n\n> ')).toBe(true);
     for (const endpoint of ['/receipts/', '/api/ask', '/api/calendar.ics', '/manifest.webmanifest', '/api/vault/version', '/api/ingest/upload', '/api/ingest/email', '/api/ingest/share-target']) {
       expect(body, endpoint).toContain(endpoint);
     }
