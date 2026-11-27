@@ -34,14 +34,14 @@ Implementation proceeds through a runtime prerequisite and six sequential featur
   - _Design: Components and Interfaces > Web Crypto envelope flow; Components and Interfaces > Sensitive payload format; Error Handling > Wrong passphrase or tampered envelope._
   - _Requirements: 1.1, 1.2, 1.3, 1.6, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8_
 
-- [-] 1.2 Implement browser-memory key lifecycle and inactivity cleanup
+- [x] 1.2 Implement browser-memory key lifecycle and inactivity cleanup
   - Update `lib/security/vaultSession.ts` so the session stores the passphrase, KEK, plaintext DEK, decrypted payload bytes, and decrypted fields only in memory and exposes locked, unlocking, unlocked, rewrapping, and locked-again transitions.
   - Create or update `components/VaultSessionProvider.tsx` and `components/useVaultSession.ts` as a client-only external store whose server snapshot is always locked.
   - Enforce the exact 15-minute inactivity boundary, reset it only for qualifying interactions, and clear all secret and decrypted values on explicit lock, `pagehide`/unload, failed unlock, and failed rewrap.
   - _Design: State transitions; Client/server component boundary; Components and Interfaces > Web Crypto envelope flow._
   - _Requirements: 1.1, 1.4, 1.5, 2.8, 9.4, 9.5_
 
-- [ ] 1.3 Add strict secret-boundary and diagnostic redaction tests
+- [-] 1.3 Add strict secret-boundary and diagnostic redaction tests
   - Create `lib/security/secretBoundary.ts` for rejecting secret-bearing request fields and headers before `fetch`, and for producing request-safe error/log projections without passphrases, KEKs, plaintext DEKs, raw identifiers, decrypted payloads, PDF passwords, or raw blobs.
   - Create `test/unit/security/vaultCrypto.test.ts`, `test/unit/security/vaultSession.test.ts`, and `test/unit/security/secretBoundary.test.ts` covering Node 22 Web Crypto, tamper and wrong-passphrase behavior, 15-minute locking, unload cleanup, request rejection before transmission, and no-log/no-server-passphrase behavior.
   - Keep all fixtures in memory or encrypted form and redact assertion diagnostics before serialization.
