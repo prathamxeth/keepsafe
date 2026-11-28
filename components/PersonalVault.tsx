@@ -23,11 +23,11 @@ const PDF_UNLOCKER = createBrowserPdfUnlocker();
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg';
 
 const UPLOAD_ERRORS: Readonly<Record<string, string>> = {
-  wrong_passphrase: 'The passphrase no longer matches. Lock and unlock the vault again.',
-  invalid_passphrase: 'The passphrase is not valid.',
+  wrong_passphrase: 'Your Vault Password no longer matches. Lock your safe and unlock it again.',
+  invalid_passphrase: 'That Vault Password is not valid.',
   empty_file: 'The file is empty.',
   file_too_large: 'The file is too large.',
-  unsupported_type: 'Only PDF, PNG and JPEG files can be added.',
+  unsupported_type: 'Only PDFs and photos (PNG or JPEG) can be added.',
   invalid_date: 'One of the dates is not a real calendar date.',
   expires_before_issue: 'The expiry date is before the issue date.',
   invalid_title: 'The title must be 1 to 200 characters.',
@@ -37,6 +37,41 @@ const UPLOAD_ERRORS: Readonly<Record<string, string>> = {
 };
 
 type Notice = { tone: 'ok' | 'review' | 'error'; text: string };
+
+const MAX_UPLOAD_LABEL = `${(MAX_UPLOAD_BYTES / (1024 * 1024)).toFixed(1)} MB`;
+
+export const UNTITLED_DOCUMENT = 'Untitled Document';
+
+/** Titles stored when none was typed: a document type's code or label, or a word that says nothing. */
+const PLACEHOLDER_TITLES: ReadonlySet<string> = new Set([
+  'document',
+  'unknown',
+  'unknown document',
+  'untitled',
+  'untitled document',
+  ...PERSONAL_DOC_TYPES,
+  ...Object.values(DOC_TYPE_LABELS).map((label) => label.toLowerCase()),
+]);
+
+/**
+ * The title a document card shows. A title that only names a document type (what is stored when no
+ * title was typed), or text that is mostly not letters or digits (what OCR leaves for an unreadable
+ * scan), is shown as "Untitled Document". Display only: the stored title is never changed.
+ */
+export function displayDocumentTitle(title: string | null | undefined): string {
+  const cleaned = (title ?? '').replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim();
+  const visible = [...cleaned.replace(/\s/g, '')];
+  // Marks count as readable so Devanagari and other scripts with vowel signs are never hidden.
+  const readable = visible.filter((ch) => /[\p{L}\p{M}\p{N}]/u.test(ch)).length;
+  if (readable === 0 || readable * 3 < visible.length * 2 || PLACEHOLDER_TITLES.has(cleaned.toLowerCase())) return UNTITLED_DOCUMENT;
+  return cleaned;
+}
+
+/** The masked ID number a card shows, or null for a stored placeholder such as "[REDACTED]". */
+export function displayMaskedIdentifier(masked: string | null | undefined): string | null {
+  const value = masked?.trim() ?? '';
+  return value === '' || /^\[[^\]]*\]$/.test(value) ? null : value;
+}
 
 /** The Personal Vault tab: unlock, add an ID or policy, see what is expiring, reveal or download. */
 export function PersonalVault() {
@@ -87,11 +122,11 @@ export function PersonalVault() {
           Personal Vault is locked
         </h2>
         <p className="mx-auto max-w-md text-sm text-[#334A66]">
-          Passports, Aadhaar, PAN, licences and policies are encrypted with your passphrase. Unlock to add documents and get expiry reminders.
+          Passports, Aadhaar, PAN, licences and policies are protected by your Vault Password. Unlock to add documents and get expiry reminders.
         </p>
         <Button type="button" variant="primary" onClick={() => setModal(true)}>
           <KeyRound aria-hidden="true" className="h-4 w-4" />
-          Unlock vault
+          Unlock Safe
         </Button>
         {modal && <VaultUnlockModal onClose={() => setModal(false)} />}
       </Glass>
@@ -112,15 +147,24 @@ export function PersonalVault() {
             className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#255387] hover:bg-white/70"
           >
             <CalendarPlus aria-hidden="true" className="h-4 w-4" />
-            Expiry reminders (.ics)
+            Expiry reminders
           </a>
+          <Button type="button" variant="quiet" disabled title="Changing your password is not available here yet." aria-describedby="change-password-note">
+            <KeyRound aria-hidden="true" className="h-4 w-4" />
+            Change Password
+          </Button>
+          <span id="change-password-note" className="sr-only">
+            Change Password is not available yet.
+          </span>
           <Button type="button" variant="quiet" onClick={() => vaultSession.lock()}>
             <Lock aria-hidden="true" className="h-4 w-4" />
-            Lock now
+            Lock Safe
           </Button>
         </div>
       </div>
-      <p className="px-1 text-xs text-[#5B6E87]">Locks itself after {AUTO_LOCK_MS / 60_000} minutes without use. The passphrase is kept in this tab&apos;s memory only.</p>
+      <p className="px-1 text-xs text-[#5B6E87]">
+        Your safe locks itself after {AUTO_LOCK_MS / 60_000} minutes without use. Your Vault Password is only kept while this tab is open.
+      </p>
 
       <div className="flex flex-wrap items-center gap-2 px-1">
         <label className="text-xs text-[#5B6E87]" htmlFor="holder-filter">Holder</label>
@@ -161,7 +205,7 @@ export function PersonalVault() {
   );
 }
 
-function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
+export function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -184,7 +228,7 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
     const file = data.get('file');
     const dek = vaultSession.getDek();
     if (dek === null || !(file instanceof File) || file.size === 0) {
-      setNotice({ tone: 'error', text: 'Unlock the browser vault and choose a PDF, PNG or JPEG file.' });
+      setNotice({ tone: 'error', text: 'Unlock your safe and choose a PDF or photo.' });
       return;
     }
 
@@ -195,7 +239,7 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
       bytes = new Uint8Array(await file.arrayBuffer());
       let validation = validateDocumentFile(bytes);
       if (!validation.ok) {
-        setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The file is larger than 1,468,006 bytes.' : 'Only PDF, PNG and JPEG files identified by magic bytes are accepted.' });
+        setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? `This file is too large. Choose one under ${MAX_UPLOAD_LABEL}.` : 'Only PDFs and photos (PNG or JPEG) can be added.' });
         return;
       }
 
@@ -210,7 +254,7 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
         }
         validation = validateDocumentFile(bytes);
         if (!validation.ok) {
-          setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? 'The unlocked PDF is larger than 1,468,006 bytes.' : 'The unlocked PDF could not be validated.' });
+          setNotice({ tone: 'error', text: validation.reason === 'file_too_large' ? `The unlocked PDF is too large. Choose one under ${MAX_UPLOAD_LABEL}.` : 'The unlocked PDF could not be read.' });
           return;
         }
       }
@@ -246,9 +290,9 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
 
       const res = await fetch('/api/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyInput) });
       const body = (await res.json().catch(() => null)) as { status?: string; reason?: string; review_reasons?: Array<keyof typeof REVIEW_LABELS> } | null;
-      if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added and encrypted in the browser.' });
-      else if (body?.status === 'needs_review') setNotice({ tone: 'review', text: 'Added and encrypted, but it needs review.' });
-      else if (body?.status === 'duplicate') setNotice({ tone: 'review', text: 'This file is already in the vault.' });
+      if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added to your safe.' });
+      else if (body?.status === 'needs_review') setNotice({ tone: 'review', text: 'Added to your safe. It needs a quick look.' });
+      else if (body?.status === 'duplicate') setNotice({ tone: 'review', text: 'This file is already in your safe.' });
       else setNotice({ tone: 'error', text: UPLOAD_ERRORS[body?.reason ?? ''] ?? 'The document could not be added.' });
       if (res.ok) {
         form.current?.reset();
@@ -269,15 +313,15 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
     <Glass as="section" aria-labelledby="add-doc-title" className="panel space-y-3 p-5">
       <h3 id="add-doc-title" className="panel-title">
         <Upload aria-hidden="true" className="h-4 w-4 text-[#2F639D]" />
-        Add a document
+        Add a Document
       </h3>
       <form ref={form} onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
         <label className={`${field} sm:col-span-2`} htmlFor="doc-file">
-          File (PDF, PNG or JPEG)
+          File (PDF or photo)
           <Input id="doc-file" name="file" type="file" accept={ACCEPT} required className={input} />
         </label>
         <label className={field} htmlFor="doc-pdf-password">
-          PDF password <span className="font-normal text-[#5B6E87]">(only for encrypted PDFs)</span>
+          PDF password <span className="font-normal text-[#5B6E87]">(only if the PDF has its own password)</span>
           <Input
             id="doc-pdf-password"
             type="password"
@@ -319,10 +363,10 @@ function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
           <Input id="doc-reminders" name="reminder_days" placeholder="90, 30, 7" inputMode="numeric" autoComplete="off" className={input} />
         </label>
         <div className="flex items-center justify-between gap-3 sm:col-span-2">
-          <p className="text-xs text-[#5B6E87]">Dates are read only from the document. Nothing is estimated.</p>
+          <p className="text-xs text-[#5B6E87]">Dates come from the document. KeepSafe never fills in a date that is missing.</p>
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <FileKey aria-hidden="true" className="h-4 w-4" />}
-            Encrypt and add
+            Add a Document
           </Button>
         </div>
       </form>
@@ -354,11 +398,13 @@ function ExpiryBadge({ expiresOn }: { expiresOn: string }) {
   );
 }
 
-function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
+export function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
   const unlocked = useVaultUnlocked();
   const [details, setDetails] = useState<PersonalDocumentDetails | null>(null);
   const [busy, setBusy] = useState<'reveal' | 'download' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const title = displayDocumentTitle(doc.title);
+  const identifier = displayMaskedIdentifier(doc.identifier_masked);
 
   // Decrypted details never outlive the unlocked state.
   useEffect(() => {
@@ -381,7 +427,7 @@ function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
       const res = await post(`/api/documents/${doc.id}`);
       const body = (await res?.json().catch(() => null)) as { details?: PersonalDocumentDetails } | null;
       if (res?.ok && body?.details) setDetails(body.details);
-      else if (res !== null && res.status !== 401) setError('The details could not be decrypted.');
+      else if (res !== null && res.status !== 401) setError('The details could not be opened.');
     } catch {
       setError('Could not reach the vault.');
     } finally {
@@ -401,7 +447,7 @@ function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
         a.download = details?.filename ?? `${DOC_TYPE_LABELS[doc.doc_type]}-${doc.id}`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      } else if (res !== null && res.status !== 401) setError('The file could not be decrypted.');
+      } else if (res !== null && res.status !== 401) setError('The file could not be opened.');
     } catch {
       setError('Could not reach the vault.');
     } finally {
@@ -417,10 +463,10 @@ function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
             <IdCard aria-hidden="true" className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <p className="truncate font-semibold text-[#0F1E33]">{doc.title}</p>
+            <p className={`truncate font-semibold ${title === UNTITLED_DOCUMENT ? 'italic text-[#4E6784]' : 'text-[#0F1E33]'}`}>{title}</p>
             <p className="truncate text-sm text-[#4E6784]">
               {DOC_TYPE_LABELS[doc.doc_type]}
-              {doc.identifier_masked !== null && <span className="ml-2 tabular-nums">{doc.identifier_masked}</span>}
+              {identifier !== null && <span className="ml-2 tabular-nums">{identifier}</span>}
             </p>
           </div>
         </div>
@@ -434,7 +480,7 @@ function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
         {doc.needs_review && (
           <Badge tone="warning" className="chip !border-[#B86B00]/35 !bg-[#B86B00]/10 !text-[#8F5400]">
             <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5" />
-            Needs review
+            Needs a quick look
           </Badge>
         )}
       </div>

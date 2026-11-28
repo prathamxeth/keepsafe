@@ -37,7 +37,7 @@ export function AlertsPanel({ alerts, today, canExport }: AlertsPanelProps) {
             className="!gap-1 !px-2 !py-1 !text-xs !font-medium !text-[#2F639D] hover:!text-[#255387]"
           >
             <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            Export upcoming (.ics)
+            Save upcoming reminders
           </Button>
         )}
       </div>
@@ -72,7 +72,7 @@ function AlertItem({ alert: a, today }: { alert: OpenAlertRow; today: string }) 
       break;
     case 'needs_review':
       icon = TriangleAlert;
-      title = 'Needs review';
+      title = 'Needs a quick look';
       detail = a.review_reasons.length > 0 ? a.review_reasons.map(reviewReasonLabel).join('. ') : 'Check the details of this receipt.';
       break;
     case 'return_window':

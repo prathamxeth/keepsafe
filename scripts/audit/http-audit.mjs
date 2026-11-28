@@ -76,11 +76,13 @@ try {
     dashboard = text;
     const markup = visibleMarkup(text);
     assert(photoPresent, 'public/bg-sky.jpg does not exist, but the stylesheet paints it');
+    const paneClass = (cls) => new RegExp(`\\bclass="[^\"]*\\b${cls}\\b[^\"]*"`, 'g');
     for (const cls of ['pane-frame', 'pane-scroll']) {
-      assert((markup.match(new RegExp(`class="${cls}"`, 'g')) ?? []).length === 1, `expected exactly one element with class ${cls}`);
+      assert((markup.match(paneClass(cls)) ?? []).length === 1, `expected exactly one element with class ${cls}`);
     }
     assert(!OLD_CHROME.test(markup), 'the page still draws browser chrome (tabs, toolbar or address bar) over the picture');
-    assert(markup.indexOf('class="pane-scroll"') < markup.indexOf('<header'), 'the dashboard is not inside the pane');
+    const paneScrollAt = markup.search(paneClass('pane-scroll'));
+    assert(paneScrollAt >= 0 && paneScrollAt < markup.indexOf('<header'), 'the dashboard is not inside the pane');
     const body = openTags(markup, 'body')[0] ?? {};
     assert(body.style === undefined, `the body has an inline style: ${body.style}`);
     const glass = (markup.match(/ogui-glass/g) ?? []).length;

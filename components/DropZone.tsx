@@ -25,7 +25,7 @@ const MotionRow = motion.div as unknown as React.ComponentType<Record<string, un
 
 const STATUS: Readonly<Record<Status, { label: string; icon: LucideIcon; className: string }>> = {
   created: { label: 'Added', icon: CircleCheck, className: 'text-[#0A6B47]' },
-  needs_review: { label: 'Added, needs review', icon: TriangleAlert, className: 'text-[#8F5400]' },
+  needs_review: { label: 'Added, needs a quick look', icon: TriangleAlert, className: 'text-[#8F5400]' },
   duplicate: { label: 'Already in your vault', icon: Copy, className: 'text-[#334A66]' },
   rejected: { label: 'Not added', icon: CircleX, className: 'text-[#C42B45]' },
   failed: { label: 'Could not be read', icon: CircleX, className: 'text-[#C42B45]' },
@@ -120,24 +120,27 @@ export function DropZone() {
         ) : (
           <CloudUpload aria-hidden="true" className={`h-7 w-7 ${dragging ? 'text-[#2F639D]' : 'text-[#5B6E87]'}`} />
         )}
-        <p className="text-sm text-[#334A66]">{busy ? 'Reading your receipts…' : 'Drop PDF, PNG or JPEG receipts here'}</p>
+        <p className="text-sm text-[#334A66]">
+          {busy ? (
+            'Reading your files…'
+          ) : (
+            <>
+              Drop a PDF or photo here, or{' '}
+              <button
+                type="button"
+                onClick={() => input.current?.click()}
+                className="rounded font-medium text-[#2F639D] underline underline-offset-4 hover:text-[#255387]"
+              >
+                choose a file
+              </button>
+            </>
+          )}
+        </p>
         {busy && (
           <span aria-hidden="true" className="block h-1 w-32 overflow-hidden rounded-full bg-[#0F1E33]/10">
             <span className="block h-full w-1/3 animate-pulse rounded-full bg-[#3B74B4]" />
           </span>
         )}
-        <p className="text-xs text-[#5B6E87]">
-          or{' '}
-          <button
-            type="button"
-            onClick={() => input.current?.click()}
-            disabled={busy}
-            className="rounded font-medium text-[#2F639D] underline underline-offset-4 hover:text-[#255387] disabled:opacity-60"
-          >
-            choose files
-          </button>{' '}
-          · up to 10 MB each
-        </p>
         <input
           ref={input}
           type="file"

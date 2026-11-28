@@ -16,10 +16,10 @@ describe('PersonalVault (locked)', () => {
 
   it('shows the locked state with an unlock button, and no document data or upload form', () => {
     expect(text(html)).toContain('Personal Vault is locked');
-    expect(text(html)).toContain('Unlock vault');
+    expect(text(html)).toContain('Unlock Safe');
     expect(html).not.toContain('type="file"');
     expect(html).not.toContain('data-document-id');
-    expect(html).not.toContain('Lock now');
+    expect(html).not.toContain('Lock Safe');
   });
 
   it('names the region for assistive technology', () => {
@@ -68,7 +68,8 @@ describe('VaultUnlockModal', () => {
 
   it('states the auto-lock time and offers a way out', () => {
     expect(AUTO_LOCK_MS / 60_000).toBe(15);
-    expect(text(html)).toContain('Unlock Personal Vault');
+    expect(text(html)).toContain('Unlock Safe');
+    expect(text(html)).toContain('Vault Password');
     expect(html).toContain('aria-label="Close"');
     expect(text(html)).toContain('Cancel');
   });

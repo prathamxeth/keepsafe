@@ -69,7 +69,7 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
       return;
     }
     if (setup === 'create' && passphrase !== confirm) {
-      setError('The two passphrases do not match.');
+      setError('The two passwords do not match.');
       return;
     }
     setBusy(true);
@@ -96,7 +96,7 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
           <div className="flex items-start justify-between gap-3">
             <h2 id="unlock-title" className="panel-title !text-base">
               <KeyRound aria-hidden="true" className="h-5 w-5 text-[#2F639D]" />
-              {creating ? 'Create your vault passphrase' : 'Unlock Personal Vault'}
+              {creating ? 'Create your Vault Password' : 'Unlock Safe'}
             </h2>
             <Button type="button" variant="quiet" onClick={onClose} aria-label="Close" className="!p-1.5">
               <X aria-hidden="true" className="h-4 w-4" />
@@ -104,12 +104,12 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
           </div>
           <p id="unlock-help" className="text-sm text-[#334A66]">
             {creating
-              ? 'This passphrase encrypts your ID documents. It is never stored, so if you forget it your documents cannot be recovered.'
-              : `Your documents stay encrypted until you enter the passphrase. The vault locks again after ${minutes} minutes without use.`}
+              ? 'Your Vault Password protects your IDs and policies. KeepSafe never stores it, so if you forget it, your documents cannot be recovered.'
+              : `Enter your Vault Password to open your documents. Your safe locks again after ${minutes} minutes without use.`}
           </p>
           <form onSubmit={submit} className="space-y-3">
             <label className="block text-xs font-medium text-[#334A66]" htmlFor="vault-passphrase">
-              Passphrase
+              Vault Password
               <Input
                 id="vault-passphrase"
                 ref={first}
@@ -150,7 +150,7 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
               </Button>
               <Button type="submit" variant="primary" disabled={busy || setup === 'checking' || passphrase === ''}>
                 {busy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <ShieldCheck aria-hidden="true" className="h-4 w-4" />}
-                {creating ? 'Create vault' : 'Unlock'}
+                {creating ? 'Create Password' : 'Unlock Safe'}
               </Button>
             </div>
           </form>

@@ -39,7 +39,7 @@ Ways to add receipts:
   picks it up within about 2 seconds, and the dashboard refreshes itself. Files that cannot be
   processed are moved to `inbox-drop/.failed/` with a `.error.json` sidecar explaining why.
   The folder location can be changed with `INBOX_DIR`.
-- **Drag and drop.** Drag files onto the dashboard's upload area (or click *choose files*).
+- **Drag and drop.** Drag files onto the dashboard's upload area (or click *choose a file*).
 - **Simulate email receipt.** The button posts a canned order email to the ingest API; every
   click is a new order, so a new receipt.
 

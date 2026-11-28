@@ -9,6 +9,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import RootLayout from '@/app/layout';
+import { BACKGROUND_PANE_CSS_VARIABLES, BACKGROUND_PANE_LAYOUT } from '@/lib/ui/paneLayout';
 
 const root = process.cwd();
 const css = fs.readFileSync(path.join(root, 'app', 'globals.css'), 'utf8');
@@ -93,6 +94,16 @@ describe('the pane lies on the picture', () => {
     expect(y1).toBeLessThan(h);
   });
 
+  it('leaves a protected bottom inset above the picture border and adds scroll-content breathing room', () => {
+    expect(BACKGROUND_PANE_LAYOUT.paneBottom).toBe(912);
+    expect(BACKGROUND_PANE_LAYOUT.bottomInset).toBe(13);
+    expect(token('--pane-y1')).toBe(BACKGROUND_PANE_LAYOUT.paneBottom);
+    expect(token('--pane-y1')).toBeLessThan(925);
+    expect(BACKGROUND_PANE_CSS_VARIABLES['--pane-y1']).toBe(String(token('--pane-y1')));
+    const html = renderToString(createElement(RootLayout, { children: createElement('main', { id: 'page' }, 'content') }));
+    expect(html).toContain('class="pane-scroll pb-6"');
+  });
+
   it('is a fixed box that scrolls its page inside it and contains the drawer', () => {
     const frame = ruleWith('.pane-frame', 'position: fixed');
     expect(frame).toContain('contain: layout');
@@ -115,9 +126,9 @@ describe('no second browser window is drawn over the picture', () => {
   it('renders the page inside one pane, with no tab, toolbar or address bar of its own', () => {
     const html = renderToString(createElement(RootLayout, { children: createElement('main', { id: 'page' }, 'content') }));
     expect(html.match(/class="pane-frame"/g)).toHaveLength(1);
-    expect(html.match(/class="pane-scroll"/g)).toHaveLength(1);
-    expect(html.indexOf('class="pane-frame"')).toBeLessThan(html.indexOf('class="pane-scroll"'));
-    expect(html.indexOf('class="pane-scroll"')).toBeLessThan(html.indexOf('id="page"'));
+    expect(html.match(/class="pane-scroll(?:\s[^\"]*)?"/g)).toHaveLength(1);
+    expect(html.indexOf('class="pane-frame"')).toBeLessThan(html.indexOf('class="pane-scroll'));
+    expect(html.indexOf('class="pane-scroll')).toBeLessThan(html.indexOf('id="page"'));
     expect(html).not.toMatch(/role="toolbar"|papertrail-address|KeepSafe Vault|\bbw-[a-z]/);
     expect(html).toMatch(/<body>/);
   });

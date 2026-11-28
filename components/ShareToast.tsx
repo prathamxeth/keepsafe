@@ -17,8 +17,8 @@ const OUTCOMES: Readonly<Record<ShareOutcome, { title: string; detail: string; i
     tone: '!border-[#0E8A5B]/35 !bg-[#E2F1EB] !text-[#0A6B47]',
   },
   needs_review: {
-    title: 'Added, needs review',
-    detail: 'Something could not be read, so nothing was guessed.',
+    title: 'Added, needs a quick look',
+    detail: 'Some details were unclear. Take a quick look when you can.',
     icon: TriangleAlert,
     tone: '!border-[#B86B00]/35 !bg-[#F6EDE0] !text-[#8F5400]',
   },

@@ -48,7 +48,7 @@ export function SummaryTiles({ summary, today }: { summary: VaultSummary; today:
       bar: nextTone === 'amber' ? 'bg-[#B86B00]' : 'bg-[#0E8A5B]',
     },
     {
-      label: 'Price hikes',
+      label: 'Bill increases',
       value: summary.open_price_hikes,
       hint: 'on recurring bills',
       icon: TrendingUp,
@@ -57,9 +57,10 @@ export function SummaryTiles({ summary, today }: { summary: VaultSummary; today:
       bar: 'bg-[#C42B45]',
     },
     {
-      label: 'Needs review',
+      label: 'Needs a quick look',
       value: summary.needs_review,
-      hint: 'nothing was guessed',
+      // "Everything looks good" would be untrue while any receipt still needs checking.
+      hint: summary.needs_review === 0 ? 'everything looks good' : 'some details to check',
       icon: TriangleAlert,
       accent: summary.needs_review > 0 ? 'text-[#B86B00]' : 'text-[#0F1E33]',
       fill: share(summary.needs_review, summary.receipts),

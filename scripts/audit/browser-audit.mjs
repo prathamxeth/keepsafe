@@ -257,7 +257,7 @@ try {
     await page.goto('/', { waitUntil: 'networkidle' });
     const before = await page.locator('[data-receipt-id]').count();
     const merchant = `Browser Drop Co ${Date.now().toString(36).toUpperCase()}`;
-    // The zone uses a hidden <input type=file>; set it directly, as clicking "choose files".
+    // The zone uses a hidden <input type=file>; set it directly, as clicking "choose a file".
     await page.setInputFiles('input[type="file"]', {
       name: 'dropped.pdf',
       mimeType: 'application/pdf',

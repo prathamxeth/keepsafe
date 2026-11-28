@@ -45,14 +45,14 @@
     /* public/bg-sky.jpg is a complete browser window over a sky: title strip, address bar and a blank
        content pane. These numbers are measured on the 1586x992 file, in its own pixels, and place
        .pane-frame on that pane. Replace the picture and they must be measured again.
-       The pane is the sky below the address bar: columns 185-1399, rows 160-924. Row 159 is the
-       address bar's bottom border and row 925 is the window's bottom border. */
+       The pane is the sky below the address bar: columns 185-1399, rows 160-911. The picture's
+       bottom border begins at row 925; the 13-pixel inset protects the last dashboard card from it. */
     --bg-w: 1586;
     --bg-h: 992;
     --pane-x0: 185;
     --pane-x1: 1400;
     --pane-y0: 160;
-    --pane-y1: 925;
+    --pane-y1: 912;
     /* The radius of the window's bottom corners. */
     --pane-r: 7;
   }

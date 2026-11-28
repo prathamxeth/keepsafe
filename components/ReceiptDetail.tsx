@@ -67,17 +67,17 @@ export function ReceiptDetailView({ receipt: r, today, variant, titleId }: Recei
       </header>
 
       {r.needs_review && (
-        <Glass as="section" aria-label="Needs review" className="!rounded-xl !border-[#B86B00]/35 !bg-[#B86B00]/10 p-4 !shadow-none">
+        <Glass as="section" aria-label="Needs a quick look" className="!rounded-xl !border-[#B86B00]/35 !bg-[#B86B00]/10 p-4 !shadow-none">
           <p className="flex items-center gap-2 font-medium text-[#8F5400]">
             <TriangleAlert aria-hidden="true" className="h-4 w-4" />
-            Needs review
+            Needs a quick look
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-6 text-sm text-[#5E3800]">
             {r.review_reasons.map((reason) => (
               <li key={reason}>{reviewReasonLabel(reason)}</li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-[#6E4300]">Values are shown exactly as read. Nothing was estimated or filled in.</p>
+          <p className="mt-2 text-xs text-[#6E4300]">We only show details that could be read.</p>
         </Glass>
       )}
 
@@ -141,13 +141,13 @@ export function ReceiptDetailView({ receipt: r, today, variant, titleId }: Recei
                 className="!text-xs"
               >
                 <CalendarPlus aria-hidden="true" className="h-4 w-4" />
-                {d.kind === 'return' ? 'Return reminder' : 'Warranty reminder'} (.ics)
+                {d.kind === 'return' ? 'Add a return reminder' : 'Add a warranty reminder'}
               </Button>
             ))}
             {active.length === 2 && (
               <Button as="a" href={`/api/receipts/${r.id}/calendar.ics?kind=all`} download variant="quiet" className="!text-xs">
                 <CalendarPlus aria-hidden="true" className="h-4 w-4" />
-                Both (.ics)
+                Add both reminders
               </Button>
             )}
             <span className="text-xs text-[#5B6E87]">Reminders go off 3 days before.</span>

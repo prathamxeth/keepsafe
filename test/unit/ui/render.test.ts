@@ -100,7 +100,7 @@ describe('ReceiptCard', () => {
     expect(t).toContain('20 days left');
     expect(html.match(/data-tone="emerald"/g)).toHaveLength(2);
     expect(html).toContain('href="/?receipt=7"');
-    expect(t).not.toContain('Needs review');
+    expect(t).not.toContain('Needs a quick look');
     expect(t).not.toContain('Sample');
   });
 
@@ -112,7 +112,7 @@ describe('ReceiptCard', () => {
 
   it('a receipt that needs review shows the review state and no invented values', () => {
     const t = text(card({ needs_review: true, review_reasons: ['total_unreadable'], total_minor: null, merchant: null, purchase_date: null, return_deadline: null, warranty_expires_on: null }));
-    expect(t).toContain('Needs review');
+    expect(t).toContain('Needs a quick look');
     expect(t).toContain('Unknown merchant');
     expect(t).toContain('Total unreadable');
     expect(t).toContain('No date');
@@ -253,9 +253,9 @@ describe('with a seeded vault', () => {
 
     it('a receipt that needs review lists its reasons and checks nothing it cannot read', () => {
       const t = text(render(ReceiptDetailView, { receipt: detail(ids.review), today: TODAY, variant: 'page', titleId: 't' }));
-      expect(t).toContain('Needs review');
+      expect(t).toContain('Needs a quick look');
       expect(t).toContain('The total could not be read');
-      expect(t).toContain('Nothing was estimated or filled in.');
+      expect(t).toContain('We only show details that could be read.');
       expect(t).toContain('Not checked: the total could not be read.');
     });
   });
@@ -266,7 +266,7 @@ describe('with a seeded vault', () => {
     expect(t).toContain('USD 15.49 → USD 17.99');
     expect(t).toContain('The total could not be read');
     expect(t).toContain('Return window');
-    expect(t).toContain('Export upcoming (.ics)');
+    expect(t).toContain('Save upcoming reminders');
     const empty = text(render(AlertsPanel, { alerts: [], today: TODAY, canExport: false }));
     expect(empty).toContain('Nothing needs your attention.');
     expect(empty).not.toContain('Export');
@@ -277,7 +277,7 @@ describe('with a seeded vault', () => {
     expect(t).toContain('Receipts 5');
     expect(t).toContain('Upcoming deadlines 4');
     expect(t).toContain('next Apr 13, 2024, 24 days left');
-    expect(t).toContain('Price hikes 1');
-    expect(t).toContain('Needs review 1');
+    expect(t).toContain('Bill increases 1');
+    expect(t).toContain('Needs a quick look 1');
   });
 });

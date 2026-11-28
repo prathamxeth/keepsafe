@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { BACKGROUND_PANE_CSS_VARIABLES } from '@/lib/ui/paneLayout';
 import { GlassSystemProvider } from 'open-glass-ui';
 import { VaultSessionProvider } from '@/components/VaultSessionProvider';
 import './globals.css';
@@ -26,8 +27,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             page stays outside one so notFound() can still send a 404 status. */}
         <GlassSystemProvider theme="light">
           <VaultSessionProvider>
-            <div className="pane-frame">
-              <div className="pane-scroll">
+            <div className="pane-frame" style={BACKGROUND_PANE_CSS_VARIABLES as CSSProperties}>
+              <div className="pane-scroll pb-6">
                 <div className="px-4 pb-14 pt-2 sm:px-6 lg:px-8">{children}</div>
               </div>
             </div>

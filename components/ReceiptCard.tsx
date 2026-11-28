@@ -58,7 +58,7 @@ export function ReceiptCard({ receipt: r, today, href, selected = false }: Recei
         {r.needs_review && (
           <Badge tone="warning" className="chip !border-[#B86B00]/35 !bg-[#B86B00]/10 !text-[#8F5400]">
             <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5" />
-            Needs review
+            Needs a quick look
           </Badge>
         )}
         {r.price_hike_detected && (

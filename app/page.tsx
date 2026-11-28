@@ -6,6 +6,7 @@ import { AskBar } from '@/components/AskBar';
 import { todayUtc } from '@/components/badgeState';
 import { DashboardTabs } from '@/components/DashboardTabs';
 import { DropZone } from '@/components/DropZone';
+import { EmptyVaultWelcome } from '@/components/EmptyVaultWelcome';
 import { HeaderStatusControls } from '@/components/HeaderStatusControls';
 import { PersonalVault } from '@/components/PersonalVault';
 import { ReceiptCard } from '@/components/ReceiptCard';
@@ -77,10 +78,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
                     </p>
                   </div>
                   {receipts.length === 0 ? (
-                    <Glass className="panel p-8 text-center">
-                      <p className="text-sm text-[#334A66]">Your vault is empty.</p>
-                      <p className="mt-1 text-xs text-[#5B6E87]">Drop a receipt or save a file to inbox-drop/ to get started.</p>
-                    </Glass>
+                    <EmptyVaultWelcome />
                   ) : (
                     <ul className="grid gap-3 sm:grid-cols-2">
                       {receipts.map((r) => (
@@ -103,9 +101,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
                   Add receipts
                 </h2>
                 <DropZone />
-                <p className="text-xs text-[#5B6E87]">
-                  PDF, PNG and JPEG files saved to <code className="text-[#334A66]">inbox-drop/</code> are added automatically.
-                </p>
               </Glass>
               <AlertsPanel alerts={alerts} today={today} canExport={summary.upcoming_deadlines > 0} />
             </div>

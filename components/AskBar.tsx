@@ -92,7 +92,7 @@ export function AskBar() {
         Ask My Drawer
       </h2>
       <p className="mt-1 text-xs text-[#4E6784]">
-        Answers come only from your stored receipts, and every amount is cited. Unlock the Personal Vault to ask when a passport or policy expires.
+        Ask a question about your receipts, warranties, or expiry dates.
       </p>
 
       <form onSubmit={onSubmit} className="mt-4 flex gap-2">
@@ -215,7 +215,7 @@ function DocumentLine({ doc: d }: { doc: DocumentCitation }) {
       <span className="font-semibold text-[#2F639D]">#{d.document_id}</span>
       <span className="text-[#172B46]">{d.label}</span>
       <span className="text-[#4E6784]">{d.expires_on === null ? 'no expiry date' : `${expired ? 'expired' : 'expires'} ${formatDate(d.expires_on)}`}</span>
-      {d.needs_review && <span className="chip border-[#B86B00]/40 text-[#8F5400]">needs review</span>}
+      {d.needs_review && <span className="chip border-[#B86B00]/40 text-[#8F5400]">needs a quick look</span>}
     </span>
   );
 }
@@ -240,7 +240,7 @@ function CitationLink({ citation: c }: { citation: Citation }) {
       {c.delta_display != null && <span className="text-[#C42B45]">+{c.delta_display}</span>}
       {when !== null && <span className="text-[#4E6784]">{when}</span>}
       {c.is_estimated && <span className="chip border-[#B86B00]/40 text-[#8F5400]">estimated</span>}
-      {c.needs_review && <span className="chip border-[#B86B00]/40 text-[#8F5400]">needs review</span>}
+      {c.needs_review && <span className="chip border-[#B86B00]/40 text-[#8F5400]">needs a quick look</span>}
     </Link>
   );
 }
