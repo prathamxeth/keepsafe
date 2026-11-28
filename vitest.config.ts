@@ -18,7 +18,7 @@ export default defineConfig({
     // `npm run test:ci` runs the fast-check properties at 500 runs under coverage. Alone, the
     // slowest takes about 3 s; with the whole suite running in parallel it passes 5 s, the default.
     testTimeout: 30_000,
-    include: ['test/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
     setupFiles: ['test/setup/fc.ts'],
     coverage: {
       provider: 'v8',

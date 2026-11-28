@@ -2,12 +2,13 @@ import { Suspense } from 'react';
 import { Glass } from 'open-glass-ui';
 import { Inbox, ReceiptText } from 'lucide-react';
 import { AlertsPanel } from '@/components/AlertsPanel';
-import { AskBar } from '@/components/AskBar';
+import { GeminiChatPanel } from '@/components/GeminiChatPanel';
 import { todayUtc } from '@/components/badgeState';
 import { DashboardTabs } from '@/components/DashboardTabs';
 import { DropZone } from '@/components/DropZone';
 import { EmptyVaultWelcome } from '@/components/EmptyVaultWelcome';
 import { HeaderStatusControls } from '@/components/HeaderStatusControls';
+import { OnboardingWrapper } from '@/components/OnboardingWrapper';
 import { PersonalVault } from '@/components/PersonalVault';
 import { ReceiptCard } from '@/components/ReceiptCard';
 import { ReceiptDrawer } from '@/components/ReceiptDrawer';
@@ -63,7 +64,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="min-w-0 space-y-6">
-              <AskBar />
+              <GeminiChatPanel />
+
+              <OnboardingWrapper summary={summary} />
 
               <DashboardTabs
                 receipts={
