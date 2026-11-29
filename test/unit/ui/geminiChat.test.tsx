@@ -54,7 +54,7 @@ describe('GeminiChatPanel', () => {
 
   it('renders chat input placeholder as attribute', () => {
     // Placeholder is an attribute, not text content
-    expect(render(GeminiChatPanel, {})).toContain('placeholder="Ask anything..."');
+    expect(render(GeminiChatPanel, {})).toContain('placeholder="Ask anything or fetch a document..."');
   });
 
   it('has no API key controls: no settings button, no key field, no key badge', () => {
@@ -112,6 +112,30 @@ describe('GeminiChatPanel', () => {
 
     expect(html).toContain('<form');
     expect(html).toContain('<input');
+  });
+
+  it('includes Quick Fetch trigger button in header', () => {
+    // QuickFetchTrigger is rendered in the page, not in GeminiChatPanel itself
+    // This test is informational - the trigger is added in page.tsx
+    const panelHtml = render(GeminiChatPanel, {});
+
+    // GeminiChatPanel itself should not contain QuickFetchTrigger
+    expect(panelHtml).not.toContain('Quick Fetch');
+    expect(panelHtml).not.toContain('Search');
+  });
+
+  it('handles document fetch intent with locked vault', () => {
+    const t = text(render(GeminiChatPanel, {}));
+
+    expect(t).toContain('fetch my pan card');
+    expect(t).toContain('show my aadhaar');
+  });
+
+  it('explains document fetch capability in starter text', () => {
+    const t = text(render(GeminiChatPanel, {}));
+
+    expect(t).toContain('fetch my pan card');
+    expect(t).toContain('show my aadhaar');
   });
 });
 

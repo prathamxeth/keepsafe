@@ -7,6 +7,7 @@ import { Settings, X } from 'lucide-react';
 import { ConnectDevicesPanel } from './DrawerPanel';
 import { VaultBackupControls } from './VaultBackupControls';
 import { LiveRefresh } from './LiveRefresh';
+import { QuickFetchTrigger } from './QuickFetchTrigger';
 
 export type ShareTokenStatus = 'enabled' | 'disabled' | 'invalid';
 
@@ -89,6 +90,7 @@ export function HeaderStatusControls({ initialVersion, shareTokenStatus }: Heade
   return (
     <>
       <div className="flex items-center gap-2">
+        <QuickFetchTrigger />
         <LiveRefresh initialVersion={initialVersion} />
         <Button
           type="button"

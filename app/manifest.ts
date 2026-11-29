@@ -35,6 +35,30 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
     ],
+    // PWA shortcuts for quick actions from home screen
+    shortcuts: [
+      {
+        name: 'Quick Fetch ID',
+        short_name: 'Fetch ID',
+        description: 'Quickly find and copy your ID documents',
+        url: '/?fetch=id',
+        icons: [{ src: '/icon-192.png', sizes: '192x192' }],
+      },
+      {
+        name: 'PAN / Aadhaar',
+        short_name: 'Identity',
+        description: 'Access your PAN or Aadhaar',
+        url: '/?fetch=identity',
+        icons: [{ src: '/icon-192.png', sizes: '192x192' }],
+      },
+      {
+        name: 'Add Document',
+        short_name: 'Add',
+        description: 'Add a new document to your vault',
+        url: '/?action=upload',
+        icons: [{ src: '/icon-192.png', sizes: '192x192' }],
+      },
+    ],
     share_target: {
       action: '/api/ingest/share-target',
       method: 'POST',

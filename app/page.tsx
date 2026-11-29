@@ -10,6 +10,7 @@ import { EmptyVaultWelcome } from '@/components/EmptyVaultWelcome';
 import { HeaderStatusControls } from '@/components/HeaderStatusControls';
 import { OnboardingWrapper } from '@/components/OnboardingWrapper';
 import { PersonalVault } from '@/components/PersonalVault';
+import { QuickFetchTrigger } from '@/components/QuickFetchTrigger';
 import { ReceiptCard } from '@/components/ReceiptCard';
 import { ReceiptDrawer } from '@/components/ReceiptDrawer';
 import { ShareToast } from '@/components/ShareToast';
@@ -46,6 +47,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
         };
       })();
   const { today, receipts, alerts, summary, version, selectedId, selected } = data;
+  const fetchParam = query.fetch;
+  const actionParam = query.action;
 
   return (
     <>
@@ -54,6 +57,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
       <div inert={selectedId !== null}>
         <SiteHeader brandHeading>
           <HeaderStatusControls initialVersion={version} shareTokenStatus={shareTokenStatus} />
+          <QuickFetchTrigger />
         </SiteHeader>
 
         <main className="space-y-6">
