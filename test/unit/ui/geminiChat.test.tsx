@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement, type Attributes, type FunctionComponent } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -19,6 +21,9 @@ function text(html: string): string {
     .trim();
 }
 
+const componentsDir = path.join(process.cwd(), 'components');
+const source = (name: string): string => fs.readFileSync(path.join(componentsDir, name), 'utf8');
+
 describe('GeminiChatPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -29,114 +34,109 @@ describe('GeminiChatPanel', () => {
   });
 
   it('renders the chat panel with title', () => {
-    const html = render(GeminiChatPanel, {});
-    const t = text(html);
-
-    expect(t).toContain('Ask Gemini');
+    expect(text(render(GeminiChatPanel, {}))).toContain('Ask Gemini');
   });
 
-  it('renders starter questions', () => {
-    const html = render(GeminiChatPanel, {});
-    const t = text(html);
+  it('renders starter questions the vault can answer', () => {
+    const t = text(render(GeminiChatPanel, {}));
 
-    expect(t).toContain('What can you help me with?');
     expect(t).toContain('When does my warranty expire?');
-    expect(t).toContain('Show my upcoming deadlines');
+    expect(t).toContain('Which price went up?');
+    expect(t).toContain('Find receipts over $50');
+  });
+
+  it('explains what to ask, and never asks for a key', () => {
+    const t = text(render(GeminiChatPanel, {}));
+
+    expect(t).toContain('Ask about your receipts, warranties, or return deadlines.');
+    expect(t).not.toMatch(/api key|add key|connected/i);
   });
 
   it('renders chat input placeholder as attribute', () => {
-    const html = render(GeminiChatPanel, {});
-
     // Placeholder is an attribute, not text content
-    expect(html).toContain('placeholder="Ask anything..."');
+    expect(render(GeminiChatPanel, {})).toContain('placeholder="Ask anything..."');
   });
 
-  it('renders settings button for API key', () => {
+  it('has no API key controls: no settings button, no key field, no key badge', () => {
     const html = render(GeminiChatPanel, {});
 
-    expect(html).toContain('aria-label="Add Gemini API key"');
+    expect(html).not.toContain('Gemini API key');
+    expect(html).not.toContain('gemini-api-key');
+    expect(html).not.toContain('lucide-settings');
+    expect(html).not.toContain('lucide-key-round');
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('placeholder="AIza');
+    expect(html).not.toContain('ogui-badge');
   });
 
-  it('renders send button', () => {
+  it('renders a labelled send button', () => {
     const html = render(GeminiChatPanel, {});
 
-    // Should have a submit button
     expect(html).toContain('type="submit"');
+    expect(html).toContain('aria-label="Send question"');
   });
 
-  it('has correct accessibility attributes', () => {
+  it('has correct accessibility attributes, with answers announced in a polite live region', () => {
     const html = render(GeminiChatPanel, {});
 
     expect(html).toContain('aria-labelledby="chat-title"');
     expect(html).toContain('id="chat-title"');
+    expect(html).toContain('aria-live="polite"');
   });
 
-  it('renders message input with correct attributes', () => {
+  it('renders the message input with the same 500-character limit as a question to the vault', () => {
     const html = render(GeminiChatPanel, {});
 
     expect(html).toContain('id="chat-input"');
     // React renders autoComplete with capital C
     expect(html).toContain('autoComplete="off"');
-    expect(html).toContain('maxLength="1000"');
-  });
-
-  it('shows starter questions as clickable chips', () => {
-    const html = render(GeminiChatPanel, {});
-
-    // Should have buttons for starter questions
-    expect(html).toContain('What can you help me with?');
-  });
-
-  it('contains the correct explanation text when no key is present', () => {
-    const html = render(GeminiChatPanel, {});
-    const t = text(html);
-
-    // When no API key is saved, it shows this message
-    expect(t).toContain('Add your Gemini API key to start chatting');
-  });
-
-  it('has API key storage key defined', () => {
-    // This test verifies the component uses the correct localStorage key
-    const STORAGE_KEY = 'keepsafe_gemini_key';
-    expect(STORAGE_KEY).toBe('keepsafe_gemini_key');
-  });
-
-  it('uses the correct Gemini API endpoint', () => {
-    const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
-    expect(GEMINI_ENDPOINT).toContain('generativelanguage.googleapis.com');
-    expect(GEMINI_ENDPOINT).toContain('gemini-2.0-flash');
+    expect(html).toContain('maxLength="500"');
   });
 
   it('does not expose any API key in rendered output', () => {
     const html = render(GeminiChatPanel, {});
 
-    // Should not contain any API keys in the HTML
     expect(html).not.toContain('AIza');
+    expect(html).not.toContain('AQ.');
     expect(html).not.toContain('api_key');
     expect(html).not.toContain('apiKey');
   });
 
   it('renders with correct panel structure', () => {
-    const html = render(GeminiChatPanel, {});
-
     // Should have the glass panel structure
-    expect(html).toContain('ogui-glass');
+    expect(render(GeminiChatPanel, {})).toContain('ogui-glass');
   });
 
   it('has correct form structure for message submission', () => {
     const html = render(GeminiChatPanel, {});
 
-    // Should have a form with an input
     expect(html).toContain('<form');
     expect(html).toContain('<input');
   });
+});
 
-  it('shows key management UI button with settings icon', () => {
-    const html = render(GeminiChatPanel, {});
+describe('the Gemini key stays on the server', () => {
+  it('sends every question to POST /api/chat and contacts nothing else', () => {
+    const panel = source('GeminiChatPanel.tsx');
 
-    // The settings button should exist with aria-label
-    expect(html).toContain('aria-label="Add Gemini API key"');
-    // Contains the settings icon SVG
-    expect(html).toContain('lucide-settings');
+    expect(panel).toContain("fetch('/api/chat'");
+    expect(panel.match(/\bfetch\(/g)).toHaveLength(1);
+  });
+
+  it('keeps key storage, key headers and Google endpoints out of the panel', () => {
+    const panel = source('GeminiChatPanel.tsx');
+
+    for (const forbidden of [/generativelanguage/i, /googleapis/i, /x-goog-api-key/i, /localStorage/, /sessionStorage/, /keepsafe_gemini_key/, /GEMINI_API_KEY/, /AIza/, /AQ\./]) {
+      expect(panel).not.toMatch(forbidden);
+    }
+  });
+
+  it('keeps all of that out of every client component', () => {
+    const names = fs.readdirSync(componentsDir).filter((name) => /\.tsx?$/.test(name));
+
+    expect(names.length).toBeGreaterThan(10);
+    for (const name of names) {
+      expect(source(name), name).not.toMatch(/generativelanguage|x-goog-api-key|keepsafe_gemini_key|GEMINI_API_KEY/i);
+    }
   });
 });

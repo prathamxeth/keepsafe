@@ -1,7 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement, type Attributes, type FunctionComponent } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { OnboardingFlow } from '@/components/OnboardingFlow';
+import { ONBOARDING_STEPS, OnboardingFlow } from '@/components/OnboardingFlow';
 
 // Mock Web Crypto
 const mockCrypto = {
@@ -55,18 +57,30 @@ describe('OnboardingFlow', () => {
     vi.clearAllMocks();
   });
 
-  it('renders step indicator showing 1 of 3', () => {
+  it('has two steps: create the Vault Password, then upload a first document', () => {
+    expect(ONBOARDING_STEPS).toEqual(['password', 'upload']);
+  });
+
+  it('renders the step indicator showing step 1 of 2', () => {
     const html = render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss });
     const t = text(html);
 
-    // Step 1 should be visible
+    expect(html).toContain('aria-label="Step 1 of 2"');
     expect(t).toContain('1');
+    expect(t).toContain('2');
     expect(t).toContain('Set Your Safe Password');
   });
 
-  it('renders password creation form in step 1', () => {
+  it('draws one indicator per step, and no third', () => {
     const html = render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss });
-    const t = text(html);
+    const indicators = html.match(/<span class="grid h-7 w-7[^>]*>[^<]*<\/span>/g) ?? [];
+
+    expect(indicators.map((s) => text(s))).toEqual(['1', '2']);
+    expect(html).not.toContain('Step 1 of 3');
+  });
+
+  it('renders password creation form in step 1', () => {
+    const t = text(render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss }));
 
     expect(t).toContain('Password');
     expect(t).toContain('Confirm password');
@@ -79,16 +93,8 @@ describe('OnboardingFlow', () => {
     expect(html).toContain('aria-label="Dismiss setup"');
   });
 
-  it('shows step indicators for all three steps', () => {
-    const html = render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss });
-
-    // Should show step numbers 1, 2, 3 in indicator
-    expect(html).toContain('Set Your Safe Password');
-  });
-
   it('renders the correct subtitle for step 1', () => {
-    const html = render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss });
-    const t = text(html);
+    const t = text(render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss }));
 
     expect(t).toContain('Your password protects your documents');
   });
@@ -107,5 +113,19 @@ describe('OnboardingFlow', () => {
 
     // The button should be in the HTML
     expect(html).toContain('Create Password');
+  });
+
+  it('never mentions Gemini or an API key', () => {
+    const t = text(render(OnboardingFlow, { onComplete: mockOnComplete, onDismiss: mockOnDismiss }));
+
+    expect(t).not.toMatch(/gemini|api key/i);
+  });
+
+  it('has no Gemini step, key field, key storage or call to Google in its code', () => {
+    const code = fs.readFileSync(path.join(process.cwd(), 'components', 'OnboardingFlow.tsx'), 'utf8');
+
+    for (const forbidden of [/gemini/i, /generativelanguage/i, /googleapis/i, /x-goog-api-key/i, /localStorage/, /keepsafe_gemini_key/, /AIza/, /AQ\./]) {
+      expect(code).not.toMatch(forbidden);
+    }
   });
 });

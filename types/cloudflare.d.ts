@@ -47,4 +47,6 @@ declare interface CloudflareEnv {
   PAPERTRAIL_RUNTIME?: string;
   PAPERTRAIL_DEMO_MODE?: string;
   PAPERTRAIL_SHARE_TOKEN?: string;
+  /** Optional secret (`wrangler secret put GEMINI_API_KEY`). Read only by POST /api/chat, on the server. */
+  GEMINI_API_KEY?: string;
 }

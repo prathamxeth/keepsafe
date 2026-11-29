@@ -133,6 +133,7 @@ All settings are environment variables:
 | `VISION_PROVIDER` | unset | Optional vision model tier (see below) |
 | `ASK_LLM_PROVIDER` | unset | Optional LLM rewording of Ask answers (see below) |
 | `PAPERTRAIL_SHARE_TOKEN` | unset | Optional whole-app access token, 16+ characters (see [Optional whole-app access token](#optional-whole-app-access-token)) |
+| `GEMINI_API_KEY` | unset | Optional server-side Gemini key for the chat card (see [Optional: Gemini chat](#optional-gemini-chat)). Read on the server only, never sent to the browser |
 | `PAPERTRAIL_URL` | `http://localhost:3000` | Server the `papertrail` CLI talks to |
 
 ## OCR and offline use
@@ -177,6 +178,35 @@ Ask My Drawer always answers from stored rows through a deterministic template. 
 model — the model sees only the citations and the template, at temperature 0, with a 3-second
 timeout, and its wording is verified against the citations. Any failure or unverifiable claim
 falls back to the template. Unset, no LLM is used.
+
+## Optional: Gemini chat
+
+The dashboard's **Ask Gemini** card posts to `POST /api/chat`. The vault always answers first, from
+stored receipts, the way Ask My Drawer does. With no key, that answer is the reply and nothing
+leaves your machine.
+
+When the server has a `GEMINI_API_KEY`, Gemini (`gemini-3.5-flash-lite`) words the reply. Visitors
+never enter or see a key. It is read on the server, sent to Google in an `x-goog-api-key` header, and
+never put in a page, a response or a log. Gemini's reply is used only if every amount, date and
+receipt number in it is one the vault cited. Otherwise, and whenever Gemini is missing, slow, rate
+limited (429) or failing (5xx), the vault's own answer is returned, so chat always works. Each answer
+says which one wrote it.
+
+- **What Google receives:** the last 10 chat messages and the vault's verified answer to the newest
+  question (the merchant, item, amount and date of the receipts it matched). **Personal documents are
+  never sent.** A document question is answered by the vault alone, with or without a key.
+- **Who can spend the key:** anyone who can reach the server can use it through `/api/chat`. On a
+  public deployment set `PAPERTRAIL_SHARE_TOKEN` and set a quota on the key in Google AI Studio.
+- **Limits:** a question is at most 500 characters, a request at most 12 messages, and a reply at
+  most 400 tokens. Gemini has 10 seconds to answer.
+
+```sh
+# Local: add to .env.local, which is git-ignored
+GEMINI_API_KEY='your-key'
+
+# Cloudflare: a secret, never a `vars` value
+npx wrangler secret put GEMINI_API_KEY
+```
 
 ## Scripts
 
@@ -299,10 +329,12 @@ npm run cf:preview
 ```
 
 `cf:types` writes `cloudflare-env.d.ts`, which is git-ignored. In deployed Cloudflare Workers, set
-the optional whole-app token as a secret rather than a `vars` value:
+the optional whole-app token, and the optional [Gemini key](#optional-gemini-chat), as secrets
+rather than `vars` values:
 
 ```sh
 npx wrangler secret put PAPERTRAIL_SHARE_TOKEN
+npx wrangler secret put GEMINI_API_KEY
 npm run cf:deploy
 ```
 

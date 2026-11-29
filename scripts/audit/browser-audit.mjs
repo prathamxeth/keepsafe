@@ -87,6 +87,10 @@ async function freshPage() {
   page.on('response', (response) => {
     if (response.status() >= 500) networkErrors.push(`${response.status()} ${response.url()}`);
   });
+  page.on('request', (request) => {
+    // Only the server talks to Gemini. A browser request to Google would mean a key or a call leaked into the client.
+    if (new URL(request.url()).hostname === 'generativelanguage.googleapis.com') networkErrors.push(`the browser called Gemini directly: ${request.method()} ${request.url()}`);
+  });
 }
 
 const context = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
@@ -108,10 +112,19 @@ async function check(name, fn) {
 
 // public/bg-sky.jpg is the whole browser window; nothing may be drawn over it as a second one.
 const OLD_CHROME = '[class*="bw-"], #papertrail-address, [role="toolbar"]';
-// The dashboard's live message region belongs to the Ask Gemini chat card. With no Gemini API key,
-// the card answers from the local vault and renders receipt citations there.
+// The dashboard's live message region belongs to the Ask Gemini chat card. It posts to /api/chat. The
+// audit server has no GEMINI_API_KEY, so the vault writes the answer and the card renders its receipt citations.
 const chatSection = () => page.locator('section[aria-labelledby="chat-title"]');
 const chatAnswer = () => chatSection().locator('[aria-live="polite"]');
+/** Types a question into the chat card, sends it, and returns the POST /api/chat response it triggered. */
+const askChat = async (question) => {
+  const chat = chatSection();
+  await chat.getByPlaceholder(/Ask|Message|question/i).fill(question);
+  const sent = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/chat' && r.request().method() === 'POST');
+  await chat.getByRole('button', { name: 'Send question' }).click();
+  const response = await sent;
+  return { status: response.status(), body: await response.json() };
+};
 const firstCardId = async () => {
   await page.goto('/', { waitUntil: 'networkidle' });
   return page.locator('[data-receipt-id]').first().getAttribute('data-receipt-id');
@@ -274,9 +287,10 @@ try {
 
   await check('Ask My Drawer answers a warranty question and its citation opens the receipt page', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    const chat = chatSection();
-    await chat.getByPlaceholder(/Ask|Message|question/i).fill('When does my headphones warranty expire?');
-    await chat.getByRole('button', { name: 'Send question' }).click();
+    assert((await page.getByLabel(/API key/i).count()) === 0 && (await page.getByRole('button', { name: /API key/i }).count()) === 0, 'the dashboard still offers an API key field');
+    const { status, body } = await askChat('When does my headphones warranty expire?');
+    assert(status === 200, `POST /api/chat returned ${status}`);
+    assert(body.source === 'local' && body.status === 'answered', `expected the vault to answer, got source ${body.source}, status ${body.status}`);
     const cited = chatAnswer().locator('a[href^="/receipts/"]').first();
     await cited.waitFor({ state: 'visible', timeout: 15_000 });
     const answer = await chatAnswer().innerText();
@@ -288,9 +302,8 @@ try {
 
   await check('Ask My Drawer handles a not-found question without citations', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    const chat = chatSection();
-    await chat.getByPlaceholder(/Ask|Message|question/i).fill('Did I buy anything from Zanzibar Kite Works?');
-    await chat.getByRole('button', { name: 'Send question' }).click();
+    const { status, body } = await askChat('Did I buy anything from Zanzibar Kite Works?');
+    assert(status === 200 && body.source === 'local' && body.status === 'not_found', `POST /api/chat returned ${status}, source ${body.source}, status ${body.status}`);
     await chatAnswer().filter({ hasText: /couldn.t find|no matching/i }).waitFor({ timeout: 15_000 });
     assert(await chatAnswer().locator('a[href^="/receipts/"]').count() === 0, 'a not-found answer still showed citations');
     return 'local vault not_found answered with no citations';

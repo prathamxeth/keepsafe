@@ -3,19 +3,20 @@
 import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from 'react';
 import { Button, Glass, Input } from 'open-glass-ui';
 import { motion, AnimatePresence } from 'motion/react';
-import { Check, CircleX, CloudUpload, KeyRound, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { Check, CircleX, CloudUpload, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { unlockSafe } from './vaultSafe';
-
-const STORAGE_KEY = 'keepsafe_gemini_key';
 
 interface OnboardingFlowProps {
   onComplete: () => void;
   onDismiss: () => void;
 }
 
-type Step = 'password' | 'upload' | 'gemini';
+/** The setup steps in order: create the Vault Password, then add a first document. */
+export const ONBOARDING_STEPS = ['password', 'upload'] as const;
+
+type Step = (typeof ONBOARDING_STEPS)[number];
 
 interface FileInfo {
   name: string;
@@ -23,7 +24,7 @@ interface FileInfo {
   message?: string;
 }
 
-/** Guided 3-step onboarding for new users. */
+/** Guided 2-step onboarding for new users. */
 export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
   const [step, setStep] = useState<Step>('password');
   const [passphrase, setPassphrase] = useState('');
@@ -31,15 +32,26 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<FileInfo[]>([]);
-  const [geminiKey, setGeminiKey] = useState('');
-  const [keyStatus, setKeyStatus] = useState<'idle' | 'verifying' | 'valid' | 'invalid'>('idle');
 
   const passInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     passInput.current?.focus();
   }, [step]);
+
+  useEffect(
+    () => () => {
+      if (finishTimer.current !== null) clearTimeout(finishTimer.current);
+    },
+    [],
+  );
+
+  /** Leaves the success tick on screen for a moment, then closes the setup card. */
+  function finishSoon(): void {
+    finishTimer.current = setTimeout(onComplete, 800);
+  }
 
   // Step 1: Create vault password
   async function handleCreatePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -100,14 +112,10 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
         const result = body.results[0];
         if (result.status === 'created' || result.status === 'needs_review') {
           setFiles([{ name: file.name, status: 'success' }]);
-          setTimeout(() => {
-            setStep('gemini');
-          }, 800);
+          finishSoon();
         } else if (result.status === 'duplicate') {
           setFiles([{ name: file.name, status: 'success', message: 'Already in your vault' }]);
-          setTimeout(() => {
-            setStep('gemini');
-          }, 800);
+          finishSoon();
         } else {
           setFiles([{ name: file.name, status: 'error', message: result.reasons?.[0] ?? 'Could not read file' }]);
         }
@@ -119,59 +127,7 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
     }
   }
 
-  // Step 3: Save Gemini key (optional)
-  async function handleSaveGeminiKey(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const trimmed = geminiKey.trim();
-
-    if (trimmed === '') {
-      // Skip - no key provided
-      localStorage.removeItem(STORAGE_KEY);
-      onComplete();
-      return;
-    }
-
-    if (!trimmed.startsWith('AIza')) {
-      setKeyStatus('invalid');
-      return;
-    }
-
-    setKeyStatus('verifying');
-    try {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': trimmed },
-        body: JSON.stringify({ contents: [{ parts: [{ text: 'Hi' }] }] }),
-      });
-
-      if (res.ok) {
-        localStorage.setItem(STORAGE_KEY, trimmed);
-        setKeyStatus('valid');
-        setTimeout(onComplete, 500);
-      } else if (res.status === 400 || res.status === 403) {
-        setKeyStatus('invalid');
-      } else if (res.status === 429) {
-        // Rate limited but key is valid
-        localStorage.setItem(STORAGE_KEY, trimmed);
-        setKeyStatus('valid');
-        setTimeout(onComplete, 500);
-      } else {
-        setKeyStatus('invalid');
-      }
-    } catch {
-      // Network error - save key anyway, verify later
-      localStorage.setItem(STORAGE_KEY, trimmed);
-      onComplete();
-    }
-  }
-
-  function handleSkipGemini(): void {
-    localStorage.removeItem(STORAGE_KEY);
-    onComplete();
-  }
-
-  const steps: Step[] = ['password', 'upload', 'gemini'];
-  const currentIndex = steps.indexOf(step);
+  const currentIndex = ONBOARDING_STEPS.indexOf(step);
 
   return (
     <Glass as="section" aria-labelledby="onboarding-title" className="panel relative p-6">
@@ -187,8 +143,12 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
       </Button>
 
       {/* Step indicator */}
-      <div className="mb-5 flex items-center justify-center gap-2">
-        {steps.map((s, i) => (
+      <div
+        role="group"
+        aria-label={`Step ${currentIndex + 1} of ${ONBOARDING_STEPS.length}`}
+        className="mb-5 flex items-center justify-center gap-2"
+      >
+        {ONBOARDING_STEPS.map((s, i) => (
           <div key={s} className="flex items-center gap-2">
             <span
               className={`grid h-7 w-7 place-items-center rounded-full text-xs font-semibold transition-colors ${
@@ -201,7 +161,7 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
             >
               {i < currentIndex ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : i + 1}
             </span>
-            {i < steps.length - 1 && (
+            {i < ONBOARDING_STEPS.length - 1 && (
               <div className={`h-0.5 w-6 rounded-full transition-colors ${i < currentIndex ? 'bg-[#0E8A5B]' : 'bg-[#9BA4B2]/25'}`} />
             )}
           </div>
@@ -211,12 +171,10 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
       <h2 id="onboarding-title" className="text-center text-base font-semibold text-[#0F1E33]">
         {step === 'password' && 'Set Your Safe Password'}
         {step === 'upload' && 'Add Your First Document'}
-        {step === 'gemini' && 'Connect Gemini AI (Optional)'}
       </h2>
       <p className="mt-1 text-center text-sm text-[#4E6784]">
         {step === 'password' && 'Your password protects your documents. KeepSafe never stores it.'}
         {step === 'upload' && 'Drop a receipt, bill, or ID to get started.'}
-        {step === 'gemini' && 'Ask questions about your documents with AI.'}
       </p>
 
       <AnimatePresence>
@@ -312,70 +270,10 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
               ))}
             </div>
 
-            <Button type="button" variant="quiet" onClick={() => setStep('gemini')} className="!mt-4 !w-full">
+            <Button type="button" variant="quiet" onClick={onComplete} className="!mt-4 !w-full">
               Skip for now
             </Button>
           </motion.div>
-        )}
-
-        {step === 'gemini' && (
-          <motion.form
-            key="gemini"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2 }}
-            onSubmit={handleSaveGeminiKey}
-            className="mt-5 space-y-3"
-          >
-            <label className="block text-xs font-medium text-[#334A66]" htmlFor="gemini-key">
-              Gemini API Key
-              <Input
-                id="gemini-key"
-                ref={passInput}
-                type="password"
-                value={geminiKey}
-                onChange={(e) => {
-                  setGeminiKey(e.target.value);
-                  setKeyStatus('idle');
-                }}
-                placeholder="AIza..."
-                autoComplete="off"
-                maxLength={100}
-                disabled={keyStatus === 'verifying'}
-                className="!mt-1 !w-full !rounded-xl !py-2 !text-sm"
-              />
-            </label>
-
-            <div aria-live="polite" className="min-h-5">
-              {keyStatus === 'invalid' && (
-                <p className="flex items-center gap-2 text-sm text-[#C42B45]">
-                  <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  That key doesn&apos;t look right. Check and try again.
-                </p>
-              )}
-              {keyStatus === 'valid' && (
-                <p className="flex items-center gap-2 text-sm text-[#0A6B47]">
-                  <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  Key saved! You can ask Gemini questions.
-                </p>
-              )}
-            </div>
-
-            <div className="flex gap-2">
-              <Button type="button" variant="quiet" onClick={handleSkipGemini} disabled={keyStatus === 'verifying'} className="flex-1">
-                Skip
-              </Button>
-              <Button type="submit" variant="primary" disabled={keyStatus === 'verifying'} className="flex-1">
-                {keyStatus === 'verifying' ? (
-                  <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
-                ) : (
-                  <KeyRound aria-hidden="true" className="h-4 w-4" />
-                )}
-                Save &amp; Verify
-              </Button>
-            </div>
-          </motion.form>
         )}
       </AnimatePresence>
     </Glass>

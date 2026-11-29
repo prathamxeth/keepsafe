@@ -3,3 +3,5 @@ PAPERTRAIL_RUNTIME=cloudflare
 PAPERTRAIL_DEMO_MODE=true
 # Optional. Prefer `npx wrangler secret put PAPERTRAIL_SHARE_TOKEN` for deployed Workers.
 # PAPERTRAIL_SHARE_TOKEN=replace-with-a-random-secret-of-at-least-16-characters
+# Optional. Lets the chat card use Gemini. Prefer `npx wrangler secret put GEMINI_API_KEY` for deployed Workers.
+# GEMINI_API_KEY=replace-with-your-gemini-api-key

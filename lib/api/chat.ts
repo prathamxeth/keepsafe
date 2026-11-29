@@ -1,0 +1,216 @@
+// Logic of POST /api/chat, the dashboard chat. The vault answers first, from stored receipts. When
+// this server has a GEMINI_API_KEY, Gemini then words the reply, and its reply is used only if every
+// amount, date and receipt number in it is one the vault supplied. Without a key, or when Gemini is
+// slow, down, rate limited or wrong, the vault's own answer is returned, so chat always works.
+//
+// The key is read here, on the server, at request time. It is never sent to the browser, put in a
+// response or written to a log. Keep this file free of Node-only imports: the Worker bundles it too.
+import { z } from 'zod';
+import { NOT_FOUND_ANSWER, UngroundedAnswerError } from '../ask/answer';
+import { MAX_QUESTION_LENGTH } from '../ask/parseQuestion';
+import type { AskResponse } from '../ask/types';
+import { verifyAnswer } from '../ask/verify';
+import { CHAT_MAX_CONTEXT_CHARS, CHAT_MAX_MESSAGE_CHARS, CHAT_MAX_MESSAGES, type ChatMessage, type ChatResponse } from '../chat/contract';
+import { getCloudflareEnv, getRuntime } from '../db/driver';
+import { answerFromVault, type AskDeps } from './ask';
+
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+export const GEMINI_TIMEOUT_MS = 10_000;
+/** A longer reply is not a short chat answer, so the vault's own answer is used instead. */
+const MAX_REPLY_CHARS = 1500;
+/** The most of a request body that is read. The schema limits every field too; this stops a huge body first. */
+const MAX_BODY_CHARS = 40_000;
+
+type Env = Record<string, string | undefined>;
+
+// A strict object: any other key is a bad request. The newest message is the question, so it must
+// come from the user and be no longer than a question to POST /api/ask may be.
+export const ChatRequestSchema = z
+  .strictObject({
+    messages: z
+      .array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(CHAT_MAX_MESSAGE_CHARS) }))
+      .min(1)
+      .max(CHAT_MAX_MESSAGES),
+    /** Optional text from the page. It is advisory only and never a source of facts: see latestTurn(). */
+    vaultContext: z.string().trim().max(CHAT_MAX_CONTEXT_CHARS).optional(),
+  })
+  .refine(({ messages }) => {
+    // Zod still runs this check when `messages` was empty (the .min(1) above failed), so tolerate that.
+    const newest = messages[messages.length - 1];
+    return newest !== undefined && newest.role === 'user' && newest.content.length <= MAX_QUESTION_LENGTH;
+  });
+
+export interface ChatDeps extends Omit<AskDeps, 'phraser'> {
+  /** Replaces the global fetch for the Gemini call. For tests. */
+  fetch?: typeof fetch;
+  /** How long to wait for Gemini, in milliseconds. For tests. */
+  geminiTimeoutMs?: number;
+}
+
+const json = (body: unknown, status: number): Response => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+
+/**
+ * This server's Gemini key, or null when none is configured. Node reads it from the environment
+ * (`.env.local`, or the host's variables). A Worker has it in process.env too and, failing that, as
+ * a secret binding on the request context. A blank value counts as unset.
+ */
+export async function resolveGeminiApiKey(env: Env = process.env): Promise<string | null> {
+  const direct = env.GEMINI_API_KEY?.trim();
+  if (direct) return direct;
+  if (getRuntime(env.PAPERTRAIL_RUNTIME) !== 'cloudflare') return null;
+  try {
+    return (await getCloudflareEnv()).GEMINI_API_KEY?.trim() || null;
+  } catch {
+    // No Worker context, for example `next dev` without Wrangler bindings: answer from the vault.
+    return null;
+  }
+}
+
+const SYSTEM_INSTRUCTION = [
+  "You are KeepSafe's assistant. KeepSafe is a private vault of receipts, warranties, return windows and ID documents.",
+  'Rules:',
+  "1. Facts about the user's receipts come only from the VAULT FACTS block of the newest user message. Never invent or estimate prices, tax, dates, receipt numbers, merchants or items.",
+  '2. Copy every amount exactly as written there (for example USD 349.99), every date exactly as YYYY-MM-DD, and every receipt as #<number>. Write no other digits.',
+  `3. If the question is about the user's own receipts, documents, totals or dates and VAULT FACTS says none, reply exactly: ${NOT_FOUND_ANSWER}`,
+  '4. For a general question about what KeepSafe can do, answer in one or two short sentences with no digits and no lists.',
+  '5. APP CONTEXT, when present, is unverified. Use it only to understand the question, never as a source of facts.',
+  '6. Never ask for or repeat passwords, passphrases, keys or tokens.',
+  '7. Plain text only: no markdown and no bullet points. At most three short sentences.',
+].join('\n');
+
+/**
+ * The newest user turn: the question, then the only facts Gemini may use. The facts are the
+ * vault's own verified answer, so they are exactly what the reply is checked against afterwards.
+ */
+function latestTurn(question: string, local: AskResponse, vaultContext: string | undefined): string {
+  const lines = [question, '', 'VAULT FACTS (verified by KeepSafe):', local.status === 'answered' ? local.answer : 'none'];
+  if (vaultContext) lines.push('', 'APP CONTEXT (unverified):', vaultContext);
+  return lines.join('\n');
+}
+
+interface GeminiContent {
+  role: 'user' | 'model';
+  parts: Array<{ text: string }>;
+}
+
+/**
+ * Earlier turns the way Gemini wants them: starting with the user, alternating, and ending with
+ * the newest user turn. A failed request leaves two user messages in a row, so those are joined.
+ */
+function toGeminiContents(history: ChatMessage[], newest: string): GeminiContent[] {
+  const turns: Array<{ role: GeminiContent['role']; text: string }> = [];
+  for (const message of history) {
+    const role = message.role === 'user' ? 'user' : 'model';
+    const previous = turns[turns.length - 1];
+    if (previous === undefined && role === 'model') continue;
+    if (previous?.role === role) previous.text += `\n${message.content}`;
+    else turns.push({ role, text: message.content });
+  }
+  const last = turns[turns.length - 1];
+  if (last?.role === 'user') last.text += `\n${newest}`;
+  else turns.push({ role: 'user', text: newest });
+  return turns.map((turn) => ({ role: turn.role, parts: [{ text: turn.text }] }));
+}
+
+interface GeminiReply {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> }; finishReason?: unknown }>;
+}
+
+/**
+ * Gemini's text reply, or null for any failure: no network, timeout, a non-2xx status (429, 5xx, a
+ * rejected key or model), a blocked or cut-off reply, or an unreadable body. Only the status or the
+ * error's name is logged. An upstream error body is neither returned nor recorded.
+ */
+async function askGemini(input: { key: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<string | null> {
+  try {
+    const response = await input.fetchImpl(GEMINI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+        contents: input.contents,
+        generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
+      }),
+      // The key travels in a header, which a redirect would forward to another host.
+      redirect: 'error',
+      signal: AbortSignal.timeout(input.timeoutMs),
+    });
+    if (!response.ok) {
+      console.warn(`[chat] Gemini answered HTTP ${response.status}; answering from the vault instead`);
+      return null;
+    }
+    const candidate = ((await response.json()) as GeminiReply).candidates?.[0];
+    if (candidate?.finishReason !== undefined && candidate.finishReason !== 'STOP') {
+      console.warn(`[chat] Gemini stopped early (${String(candidate.finishReason)}); answering from the vault instead`);
+      return null;
+    }
+    const text = (candidate?.content?.parts ?? [])
+      .filter((part) => part.thought !== true && typeof part.text === 'string')
+      .map((part) => part.text as string)
+      .join('')
+      .trim();
+    return text === '' || text.length > MAX_REPLY_CHARS ? null : text;
+  } catch (error) {
+    console.warn(`[chat] Gemini was unreachable (${error instanceof Error ? error.name : 'error'}); answering from the vault instead`);
+    return null;
+  }
+}
+
+/** 200 with the answer, a source of 'gemini' or 'local', and the vault's own receipt citations. */
+export async function handleChat(request: Request, deps: ChatDeps = {}): Promise<Response> {
+  if (request.headers.has('x-vault-passphrase') || request.headers.has('x-passphrase')) return json({ error: 'secret_transport_forbidden' }, 400);
+
+  let raw: unknown;
+  try {
+    const text = await request.text();
+    if (text.length > MAX_BODY_CHARS) return json({ error: 'invalid_request' }, 400);
+    raw = JSON.parse(text);
+  } catch {
+    return json({ error: 'invalid_request' }, 400);
+  }
+  const parsed = ChatRequestSchema.safeParse(raw);
+  if (!parsed.success) return json({ error: 'invalid_request' }, 400);
+  const { messages, vaultContext } = parsed.data;
+  const question = messages[messages.length - 1].content;
+
+  let local: AskResponse;
+  try {
+    local = await answerFromVault(question, deps);
+  } catch (e) {
+    // A template answer that failed verification is a bug. It is never sent, and the problems are
+    // logged on the server only.
+    if (e instanceof UngroundedAnswerError) {
+      console.error('[chat] ungrounded template answer:', e.problems);
+      return json({ error: 'ungrounded_answer' }, 500);
+    }
+    throw e;
+  }
+  const fromVault = (): Response => {
+    const body: ChatResponse = { ...local, source: 'local' };
+    return json(body, 200);
+  };
+
+  // A personal-document answer is a fixed template over public metadata. It never leaves this server.
+  if (local.documents !== undefined) return fromVault();
+
+  const key = await resolveGeminiApiKey(deps.env);
+  if (key === null) return fromVault();
+
+  const text = await askGemini({
+    key,
+    contents: toGeminiContents(messages.slice(0, -1), latestTurn(question, local, vaultContext)),
+    fetchImpl: deps.fetch ?? fetch,
+    timeoutMs: deps.geminiTimeoutMs ?? GEMINI_TIMEOUT_MS,
+  });
+  if (text === null) return fromVault();
+
+  // The reply may contain only amounts, dates and receipt numbers the vault itself cited.
+  const checked = verifyAnswer(text, local.citations);
+  if (!checked.ok) {
+    console.warn(`[chat] Gemini's reply had ${checked.problems.length} fact(s) the vault did not supply; answering from the vault instead`);
+    return fromVault();
+  }
+  const body: ChatResponse = { ...local, answer: text, phrasing: 'llm', source: 'gemini' };
+  return json(body, 200);
+}

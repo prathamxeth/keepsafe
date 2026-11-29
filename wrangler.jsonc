@@ -9,6 +9,8 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
 
   // Cloudflare mode only. Local mode is still the default and keeps better-sqlite3 + ./data/vault.
+  // Never put a secret here. PAPERTRAIL_SHARE_TOKEN and GEMINI_API_KEY are set with
+  // `npx wrangler secret put <NAME>`.
   "vars": {
     "PAPERTRAIL_RUNTIME": "cloudflare",
     "PAPERTRAIL_DEMO_MODE": "false"
