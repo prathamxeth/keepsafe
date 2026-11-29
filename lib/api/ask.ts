@@ -43,13 +43,12 @@ export async function handleAsk(request: Request, deps: AskDeps = {}): Promise<R
 
   try {
     const today = (deps.today ?? (() => new Date().toISOString().slice(0, 10)))();
-    // Questions about personal documents are answered by their own path, from a fixed template,
-    // and only with a verified passphrase. Anything else is a receipt question, as before.
+    // Questions about personal documents are answered by their own path, from a fixed template and public
+    // metadata only. Anything else is a receipt question, as before.
     if (detectDocumentIntent(parsed.data.question) !== null) {
       const documentAnswer = await answerDocumentQuestion(
         deps.store ?? (deps.db ? localStore(deps.db) : await openDocumentStore()),
         parsed.data.question,
-        null,
         today,
       );
       if (documentAnswer !== null) return json(documentAnswer, 200);

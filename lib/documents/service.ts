@@ -48,6 +48,38 @@ export async function listDocuments(store: SqlStore, holder?: string): Promise<P
   return (await store.all<RawSummary>(`SELECT ${SUMMARY_COLUMNS} FROM personal_documents WHERE (? IS NULL OR holder_profile = ?) ORDER BY id DESC`, [holder ?? null, holder ?? null])).map(summary);
 }
 
+/** A document's summary plus the encrypted envelope fields a browser needs to decrypt it. No key material is selected. */
+export interface DocumentEnvelopeRecord extends PersonalDocumentSummary {
+  mime_type: string;
+  /** "payload": the ciphertext is stored with the row. "file": it is an encrypted file in storage. */
+  payload_kind: 'payload' | 'file';
+  /** The server-encrypted metadata envelope (JSON), or "{}" for a browser-encrypted document. */
+  encrypted_metadata: string;
+  /** The IV that pairs with `encrypted_metadata`, or with the stored payload of a browser-encrypted document. */
+  iv: string;
+}
+
+interface RawEnvelopeRecord extends RawSummary {
+  mime_type: string;
+  payload_kind: 'payload' | 'file';
+  encrypted_metadata: string;
+  iv: string;
+}
+
+export async function listDocumentEnvelopes(store: SqlStore, holder?: string): Promise<DocumentEnvelopeRecord[]> {
+  const rows = await store.all<RawEnvelopeRecord>(
+    `SELECT id, doc_type, title, holder_name, holder_profile, identifier_masked, issued_on, expires_on, reminder_days_json,
+            needs_review, created_at, mime_type, encrypted_metadata, iv,
+            CASE WHEN encrypted_payload IS NULL THEN 'file' ELSE 'payload' END AS payload_kind
+       FROM personal_documents WHERE (? IS NULL OR holder_profile = ?) ORDER BY id DESC`,
+    [holder ?? null, holder ?? null],
+  );
+  return rows.map((row) => {
+    const { mime_type, payload_kind, encrypted_metadata, iv, ...summaryRow } = row;
+    return { ...summary(summaryRow), mime_type, payload_kind, encrypted_metadata, iv };
+  });
+}
+
 export async function getDocumentSummary(store: SqlStore, id: number): Promise<PersonalDocumentSummary | null> {
   if (!Number.isSafeInteger(id) || id < 1) return null;
   const row = await store.first<RawSummary>(`SELECT ${SUMMARY_COLUMNS} FROM personal_documents WHERE id = ?`, [id]);

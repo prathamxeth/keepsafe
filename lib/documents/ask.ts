@@ -1,9 +1,8 @@
 // Answers questions about personal documents for POST /api/ask.
 //
 // Privacy rules, each enforced here and covered by a test:
-//   1. A document question is answered only with a verified passphrase, sent in the
-//      `X-Vault-Passphrase` header as base64 of its UTF-8 bytes. Without one the answer says the
-//      vault is locked and does not say whether any document exists.
+//   1. A document question is answered from public metadata only (type, holder, masked identifier, expiry).
+//      No passphrase is involved, so none reaches this code.
 //   2. An answer states a document's type, its expiry date and the days left. It never contains an
 //      ID number, a masked identifier, a title, a holder name or any decrypted field.
 //   3. The answer is a fixed template. It never goes to a language model.
@@ -14,7 +13,6 @@ import { listForAnswers, type ExpiryRow } from './service';
 import type { SqlStore } from './store';
 import { DOC_TYPE_LABELS, type PersonalDocType } from './types';
 
-export { PASSPHRASE_HEADER, encodePassphraseHeader, readPassphraseHeader } from './passphraseHeader';
 
 interface DocumentIntent {
   /** Types named in the question. Empty with `all` set when it asks about documents in general. */
@@ -77,17 +75,8 @@ function reply(question: string, today: DateOnly, answer: string, status: AskRes
   };
 }
 
-/**
- * The answer to a question about personal documents, or null when it is not one (the caller then
- * answers it from receipts as usual). `passphrase` is the decoded header value, or null.
- */
-export async function answerDocumentQuestion(
-  store: SqlStore,
-  question: string,
-  passphrase: string | null,
-  today: DateOnly,
-): Promise<AskResponse | null> {
-  void passphrase;
+/** The answer to a question about personal documents, or null when it is not one (the caller then answers it from receipts). */
+export async function answerDocumentQuestion(store: SqlStore, question: string, today: DateOnly): Promise<AskResponse | null> {
   const intent = detectDocumentIntent(question);
   if (intent === null) return null;
 

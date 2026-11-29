@@ -279,6 +279,20 @@ export async function verifyAndUnwrapEnvelope(passphrase: string, envelope: Publ
   }
 }
 
+/**
+ * True when the envelope's canary decrypts under this document key, which means the envelope belongs to the same
+ * safe. The key bytes never leave the browser, and nothing decrypted here is stored.
+ */
+export async function envelopeUsesKey(dek: CryptoKey, envelope: PublicVaultEnvelope): Promise<boolean> {
+  try {
+    const encoded = decodeEnvelope(envelope);
+    const canary = await aesDecrypt(dek, encoded.canaryIv, encoded.canary, envelopeAad(envelope.vaultId, 'canary'));
+    return decoder.decode(canary) === CANARY;
+  } catch {
+    return false;
+  }
+}
+
 /** Encrypts a payload with a fresh 12-byte IV. AES-GCM appends its 16-byte authentication tag. */
 export async function encryptPayload(
   dek: CryptoKey,

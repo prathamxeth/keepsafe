@@ -1,3 +1,4 @@
+
 # PaperTrail
 
 A local-first vault for receipts, bills and warranties. Drop a document into the watched folder

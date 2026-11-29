@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Button, Glass } from 'open-glass-ui';
 import { Settings, X } from 'lucide-react';
 import { ConnectDevicesPanel } from './DrawerPanel';
+import { VaultBackupControls } from './VaultBackupControls';
 import { LiveRefresh } from './LiveRefresh';
 
 export type ShareTokenStatus = 'enabled' | 'disabled' | 'invalid';
@@ -76,6 +77,8 @@ export function HeaderStatusControls({ initialVersion, shareTokenStatus }: Heade
                   <X aria-hidden="true" className="h-4 w-4" />
                 </Button>
               </div>
+              <VaultBackupControls />
+              <div aria-hidden="true" className="my-4 h-px bg-[#9BA4B2]/45" />
               <ConnectDevicesPanel />
             </Glass>
           </div>,

@@ -54,22 +54,22 @@ one-time ?token=<token> sets. This file and the manifest stay public.
   subscriptions are unchanged). documents and all add one all-day event per expiring personal
   document, with VALARM reminders 90, 30 and 7 days before expires_on by default. Events carry the
   document type and masked identifier only. alarm=none removes every reminder.
-- POST /api/ask also answers questions about personal documents ("When does my passport expire?"),
-  only when the request has the header X-Vault-Passphrase (base64 of the UTF-8 passphrase) and it
-  opens the vault. Without it the answer says the vault is locked and does not say whether any
-  document exists. The answer states the document type, expiry date and days left, never an ID
-  number, and is never reworded by a language model. The response adds documents:
+- POST /api/ask also answers questions about personal documents ("When does my passport expire?")
+  from public metadata only: the document type, holder, masked identifier, expiry date and days
+  left. No passphrase is sent. The answer never contains an ID number and is never reworded by a
+  language model. The response adds documents:
   DocumentCitation[] ({kind: "document", document_id, doc_type, label, expires_on, days_left,
   needs_review}) in place of receipt citations.
-- Personal Vault, all passphrase-protected, none cached: GET /api/documents/unlock returns
-  {initialized}. POST /api/documents/unlock {passphrase} checks a passphrase. GET /api/documents
-  (header X-Vault-Passphrase) lists summaries: {id, doc_type, title, holder_name, identifier_masked,
-  issued_on, expires_on, reminder_days, needs_review}. POST /api/documents (multipart: file,
-  passphrase, optional doc_type, title, holder_name, issued_on, expires_on, reminder_days, notes)
-  encrypts and stores a PDF, PNG or JPEG. POST /api/documents/<id> {passphrase} and
-  POST /api/documents/<id>/file {passphrase} return the decrypted details and the original file.
-  Fields that cannot be read are null and the document is flagged needs_review. Dates are never
-  estimated.
+- Personal Vault, none cached. No request carries the Vault Password: the browser unwraps the document
+  key from the stored key record and decrypts documents itself. GET /api/vault/envelope returns
+  {envelope}, the public key record (salt, wrapped key, canary; null before the safe is set up).
+  POST /api/vault/envelope stores that record once. GET /api/documents returns {initialized,
+  documents}, where each document is {id, doc_type, title, holder_name, holder_profile,
+  identifier_masked, issued_on, expires_on, reminder_days, needs_review, mime_type, payload_kind,
+  encrypted_metadata, iv}. POST /api/documents (JSON) stores a browser-encrypted document. GET
+  /api/documents/<id>/file returns its encrypted bytes. GET /api/vault/backup returns the whole safe
+  as a .keepsafe.json file, and POST /api/vault/backup adds what a backup file is missing. Fields
+  that cannot be read are null and the document is flagged needs_review. Dates are never estimated.
 - GET [/api/vault/version](/api/vault/version): {"version": string}, an opaque marker that changes
   whenever the vault changes. The dashboard polls it to refresh itself. Never cached.
 - POST /api/ingest/upload: multipart/form-data with one or more \`files\` (PDF, PNG or JPEG, decided

@@ -8,13 +8,14 @@ import { z } from 'zod';
 import { MAX_ENCRYPTED_PAYLOAD_BYTES, MAX_RAW_UPLOAD_BYTES } from '../documents/fileValidation';
 import { listCountryCodes } from '../countries/registry';
 import { normalizeHolderProfile } from '../documents/domain';
-import { sha256Hex } from '../documents/blob';
+import { readEncryptedBlob, sha256Hex } from '../documents/blob';
+import { readStoredEnvelope } from '../documents/envelope';
 import { readDocumentText } from '../documents/readText';
-import { readPassphraseHeader } from '../documents/ask';
 import {
   checkVaultPassphrase,
   createDocument,
   isVaultInitialized,
+  listDocumentEnvelopes,
   listDocuments,
   readDocumentFile,
   revealDocument,
@@ -73,18 +74,19 @@ export async function handleUnlock(request: Request, deps: DocumentDeps = {}): P
   return json({ status: 'unlocked', initialized: check === 'ok' }, 200);
 }
 
-/** GET /api/documents, with `X-Vault-Passphrase`. Summaries only: the masked identifier at most. */
+/**
+ * GET /api/documents: the metadata envelope of every document, for the browser to display or decrypt. No passphrase
+ * is needed. The list carries no key material, and the masked identifier is the most it shows.
+ */
 export async function handleListDocuments(request: Request, deps: DocumentDeps = {}): Promise<Response> {
-  const passphrase = readPassphraseHeader(request.headers);
-  if (passphrase === null) return locked();
-  const store = await storeOf(deps);
-  const check = await checkVaultPassphrase(store, passphrase);
-  if (check === 'invalid') return badPassphrase();
-  if (check === 'wrong') return wrong();
+  const cross = rejectCrossOrigin(request);
+  if (cross !== null) return cross;
   const holderParam = new URL(request.url).searchParams.get('holder');
   const holder = holderParam === null ? undefined : normalizeHolderProfile(holderParam);
   if (holderParam !== null && holder === null) return invalid();
-  return json({ initialized: check === 'ok', documents: check === 'ok' ? await listDocuments(store, holder ?? undefined) : [] }, 200);
+  const store = await storeOf(deps);
+  const initialized = (await readStoredEnvelope(store)) !== null || (await isVaultInitialized(store));
+  return json({ initialized, documents: await listDocumentEnvelopes(store, holder ?? undefined) }, 200);
 }
 
 const field = (form: FormData, name: string): string | undefined => {
@@ -200,13 +202,32 @@ export async function handleRevealDocument(request: Request, idParam: string, de
   return json({ error: 'not_found' }, 404);
 }
 
-/** GET /api/documents/[id]/file: returns ciphertext only; decryption remains client-side. */
+/** A stored BLOB as bytes: a Buffer locally, an ArrayBuffer on D1. */
+function blobBytes(value: unknown): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  throw new TypeError('stored ciphertext is not binary data');
+}
+
+/**
+ * GET /api/documents/[id]/file: the encrypted bytes only, whichever storage the document uses. The browser decrypts
+ * them with the key it unwrapped locally, so no request carries a passphrase and no plain file leaves the server.
+ */
 export async function handleEncryptedDocumentFile(request: Request, idParam: string, deps: DocumentDeps = {}): Promise<Response> {
-  const cross = rejectCrossOrigin(request); if (cross !== null) return cross;
+  const cross = rejectCrossOrigin(request);
+  if (cross !== null) return cross;
   if (!ID_RE.test(idParam)) return invalid();
-  const row = await (await storeOf(deps)).first<{ encrypted_payload: Uint8Array | Buffer; mime_type: string }>('SELECT encrypted_payload, mime_type FROM personal_documents WHERE id = ?', [Number(idParam)]);
-  if (row === null || row.encrypted_payload === null) return json({ error: 'not_found' }, 404);
-  return new Response(row.encrypted_payload as unknown as BodyInit, { status: 200, headers: { 'Content-Type': row.mime_type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  const row = await (await storeOf(deps)).first<{ encrypted_payload: unknown; stored_path: string }>(
+    'SELECT encrypted_payload, stored_path FROM personal_documents WHERE id = ?',
+    [Number(idParam)],
+  );
+  if (row === null) return json({ error: 'not_found' }, 404);
+  const bytes = row.encrypted_payload === null ? await readEncryptedBlob(row.stored_path) : blobBytes(row.encrypted_payload);
+  if (bytes === null) return json({ error: 'file_missing' }, 404);
+  return new Response(bytes as unknown as BodyInit, {
+    status: 200,
+    headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
 }
 
 
