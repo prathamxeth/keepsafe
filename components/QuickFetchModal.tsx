@@ -1,9 +1,9 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { Button, Glass, Input } from 'open-glass-ui';
-import { Copy, Download, Eye, FileKey, LoaderCircle, Search, X } from 'lucide-react';
-import { CloseOnEscape } from './CloseOnEscape';
+import { Copy, Download, FileKey, LoaderCircle, Search, X } from 'lucide-react';
 import { listVaultDocuments, type ListedDocument, downloadVaultDocument, revealVaultDocument } from './vaultDocuments';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { displayDocumentTitle, displayMaskedIdentifier } from './PersonalVault';
@@ -25,6 +25,19 @@ export function QuickFetchModal({ onClose }: QuickFetchModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busyDocId, setBusyDocId] = useState<number | null>(null);
+  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setPortalRoot(document.body);
+  }, []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
 
   const loadDocuments = useCallback(async () => {
     if (!vaultSession.isUnlocked()) {
@@ -119,16 +132,17 @@ export function QuickFetchModal({ onClose }: QuickFetchModalProps) {
     }
   }
 
-  return (
-    <>
-      <div className="fixed inset-0 z-50 flex items-start justify-center bg-[#0F1E33]/60 pt-[15vh]" onClick={onClose}>
-        <Glass
-          className="panel relative mx-4 w-full max-w-2xl space-y-4 p-6"
-          onClick={(e) => e.stopPropagation()}
-          role="dialog"
-          aria-labelledby="quickfetch-title"
-          aria-modal="true"
-        >
+  return portalRoot === null
+    ? null
+    : createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-start justify-center bg-[#0F1E33]/60 pt-[15vh]" onClick={onClose}>
+          <Glass
+            className="panel relative z-[10000] mx-4 w-full max-w-2xl space-y-4 p-6"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-labelledby="quickfetch-title"
+            aria-modal="true"
+          >
           <div className="flex items-center justify-between">
             <h2 id="quickfetch-title" className="panel-title">
               <FileKey aria-hidden="true" className="h-5 w-5 text-[#2F639D]" />
@@ -227,9 +241,8 @@ export function QuickFetchModal({ onClose }: QuickFetchModalProps) {
           <p className="text-xs text-[#5B6E87]">
             Press <kbd className="rounded bg-white/60 px-1.5 py-0.5 font-mono text-[0.65rem]">Esc</kbd> to close
           </p>
-        </Glass>
-      </div>
-      <CloseOnEscape href="/" />
-    </>
-  );
+          </Glass>
+        </div>,
+        portalRoot,
+      );
 }
