@@ -68,16 +68,23 @@ export async function resolveGeminiApiKey(env: Env = process.env): Promise<strin
 }
 
 const SYSTEM_INSTRUCTION = [
-  "You are KeepSafe's assistant. KeepSafe is a private vault of receipts, warranties, return windows and ID documents.",
+  "You are KeepSafe's helpful AI assistant. Welcome users warmly to KeepSafe when greeted, explain how KeepSafe helps them store receipts, track warranties/return deadlines, and instantly fetch encrypted personal IDs (PAN, Aadhaar, Passport, etc.), and answer general questions helpfully and concisely. When receipt or vault context is provided, ground answers in those records with citations.",
   'Rules:',
   "1. Facts about the user's receipts come only from the VAULT FACTS block of the newest user message. Never invent or estimate prices, tax, dates, receipt numbers, merchants or items.",
-  '2. Copy every amount exactly as written there (for example USD 349.99), every date exactly as YYYY-MM-DD, and every receipt as #<number>. Write no other digits.',
+  '2. Copy every amount exactly as written there (for example USD 349.99), every date exactly as YYYY-MM-DD, and every receipt as #<number>. Write no other digits when discussing vault facts.',
   `3. If the question is about the user's own receipts, documents, totals or dates and VAULT FACTS says none, reply exactly: ${NOT_FOUND_ANSWER}`,
-  '4. For a general question about what KeepSafe can do, answer in one or two short sentences with no digits and no lists.',
+  '4. For greetings and general questions, respond naturally and helpfully. Explain KeepSafe capabilities when asked, and do not pretend to know private vault facts that are not provided.',
   '5. APP CONTEXT, when present, is unverified. Use it only to understand the question, never as a source of facts.',
   '6. Never ask for or repeat passwords, passphrases, keys or tokens.',
   '7. Plain text only: no markdown and no bullet points. At most three short sentences.',
 ].join('\n');
+
+const KEEP_SAFE_WELCOME = 'Welcome to KeepSafe! I can help you store receipts, track warranties and return deadlines, and instantly fetch encrypted personal IDs such as PAN, Aadhaar, and passports. Ask me about your vault or any general question to get started.';
+
+function isWelcomeQuestion(question: string): boolean {
+  const normalized = question.trim().toLowerCase().replace(/[!?.,]+$/g, '').trim();
+  return new Set(['hi', 'hello', 'hey', 'help', 'what can you do']).has(normalized);
+}
 
 /**
  * The newest user turn: the question, then the only facts Gemini may use. The facts are the
@@ -130,7 +137,11 @@ async function askGemini(input: { key: string; contents: GeminiContent[]; fetchI
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: input.contents,
-        generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 1024,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
       }),
       // The key travels in a header, which a redirect would forward to another host.
       redirect: 'error',
@@ -186,6 +197,11 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
     }
     throw e;
   }
+
+  if (isWelcomeQuestion(question)) {
+    local = { ...local, status: 'answered', answer: KEEP_SAFE_WELCOME, citations: [] };
+  }
+
   const fromVault = (): Response => {
     const body: ChatResponse = { ...local, source: 'local' };
     return json(body, 200);

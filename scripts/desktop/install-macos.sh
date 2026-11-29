@@ -12,6 +12,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 INBOX="$HOME/Desktop/PaperTrail Inbox"
 PLIST="$HOME/Library/LaunchAgents/com.papertrail.agent.plist"
 WORKFLOW="$HOME/Library/Services/Send to PaperTrail.workflow"
+ENV_FILE="$ROOT/.env.local"
 NO_LOAD=${PAPERTRAIL_NO_LOAD:-0}
 
 # launchd and Automator run with a minimal PATH, so node and npm are recorded as absolute paths now.
@@ -27,6 +28,32 @@ xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/
 # Single-quotes a value for a generated shell script, so any path is safe inside it.
 sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# Read only simple KEY=value assignments. Never source .env.local as shell code.
+env_value() {
+  key=$1
+  [ -f "$ENV_FILE" ] || return 1
+  awk -v key="$key" '
+    $0 ~ "^[[:space:]]*(export[[:space:]]+)?" key "[[:space:]]*=" {
+      line = $0
+      sub("^[^=]*=[[:space:]]*", "", line)
+      quote = substr(line, 1, 1)
+      if (quote == sprintf("%c", 34) || quote == sprintf("%c", 39)) {
+        line = substr(line, 2)
+        end = index(line, quote)
+        if (end > 0) line = substr(line, 1, end - 1)
+      } else {
+        sub("[[:space:]]+#.*$", "", line)
+        sub("[[:space:]]+$", "", line)
+      }
+      print line
+      exit
+    }
+  ' "$ENV_FILE"
+}
+
+GEMINI_API_KEY_VALUE=$(env_value GEMINI_API_KEY 2>/dev/null || true)
+PAPERTRAIL_SHARE_TOKEN_VALUE=$(env_value PAPERTRAIL_SHARE_TOKEN 2>/dev/null || true)
+
 if [ "$NO_LOAD" != "1" ] && [ ! -f "$ROOT/.next/BUILD_ID" ]; then
   echo "No production build found. Run 'npm run build' in $ROOT first." >&2
   exit 1
@@ -40,6 +67,17 @@ if [ -e "$INBOX" ] && [ ! -L "$INBOX" ]; then
   exit 1
 fi
 ln -sfn "$ROOT/inbox-drop" "$INBOX"
+
+# Keep the service environment explicit because launchd does not load shell startup files.
+ENVIRONMENT_XML="    <key>PATH</key><string>$(xml "$NODE_DIR"):/usr/bin:/bin:/usr/sbin:/sbin</string>"
+if [ -n "$GEMINI_API_KEY_VALUE" ]; then
+  ENVIRONMENT_XML="$ENVIRONMENT_XML
+    <key>GEMINI_API_KEY</key><string>$(xml "$GEMINI_API_KEY_VALUE")</string>"
+fi
+if [ -n "$PAPERTRAIL_SHARE_TOKEN_VALUE" ]; then
+  ENVIRONMENT_XML="$ENVIRONMENT_XML
+    <key>PAPERTRAIL_SHARE_TOKEN</key><string>$(xml "$PAPERTRAIL_SHARE_TOKEN_VALUE")</string>"
+fi
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +94,7 @@ cat > "$PLIST" <<PLIST
   </array>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>$(xml "$NODE_DIR"):/usr/bin:/bin:/usr/sbin:/sbin</string>
+$ENVIRONMENT_XML
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>
@@ -68,6 +106,7 @@ cat > "$PLIST" <<PLIST
 </dict>
 </plist>
 PLIST
+chmod 600 "$PLIST"
 
 # The Quick Action's shell script. "$@" holds the selected files; node and the CLI are absolute.
 COMMAND="if $(sq "$NODE_BIN") $(sq "$ROOT/bin/papertrail-cli.mjs") ingest \"\$@\"; then

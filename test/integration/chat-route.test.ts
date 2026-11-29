@@ -91,7 +91,7 @@ const unused = () => vi.fn<typeof fetch>(async () => geminiOk('unused'));
 interface SentBody {
   systemInstruction: { parts: Array<{ text: string }> };
   contents: Array<{ role: string; parts: Array<{ text: string }> }>;
-  generationConfig: { temperature: number; maxOutputTokens: number };
+  generationConfig: { temperature: number; maxOutputTokens: number; thinkingConfig: { thinkingBudget: number } };
 }
 const sentBody = (mock: FetchMock): SentBody => JSON.parse(String(mock.mock.calls[0][1]?.body)) as SentBody;
 const newestTurn = (sent: SentBody): string => sent.contents[sent.contents.length - 1].parts[0].text;
@@ -179,6 +179,16 @@ describe('POST /api/chat: no server key', () => {
     },
   );
 
+  it.each(['hi', 'hello', 'hey', 'help', 'what can you do'])('returns a KeepSafe welcome for "%s" without a server key', async (greeting) => {
+    const fetchMock = unused();
+    const { json } = await chat(ask(greeting), deps(fetchMock, {}));
+    expect(json).toMatchObject({ status: 'answered', source: 'local', citations: [] });
+    expect(json.answer).toContain('Welcome to KeepSafe');
+    expect(json.answer).toContain('receipts');
+    expect(json.answer).toContain('PAN');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('returns exactly what POST /api/ask would, plus the source', async () => {
     const direct = await answerQuestion(db, QUESTION, TODAY);
     const { json } = await chat(ask(), deps(unused(), {}));
@@ -215,8 +225,10 @@ describe('POST /api/chat: with a server key', () => {
     expect(String(init?.body)).not.toContain(KEY);
 
     const sent = sentBody(fetchMock);
-    expect(sent.generationConfig.maxOutputTokens).toBeGreaterThan(0);
-    expect(sent.systemInstruction.parts[0].text).toContain('Never invent or estimate prices');
+    expect(sent.generationConfig.maxOutputTokens).toBe(1024);
+    expect(sent.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(sent.systemInstruction.parts[0].text).toContain("You are KeepSafe's helpful AI assistant.");
+    expect(sent.systemInstruction.parts[0].text).toContain('instantly fetch encrypted personal IDs');
     expect(newestTurn(sent)).toContain(QUESTION);
     expect(newestTurn(sent)).toContain('VAULT FACTS (verified by KeepSafe):');
     expect(newestTurn(sent)).toContain(`receipt #${receiptId}`);
@@ -298,6 +310,15 @@ describe('POST /api/chat: when Gemini is unavailable the vault answers', () => {
     const { json } = await chat(ask(), deps(fetchMock));
     expectVaultAnswer(json);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('TypeError'));
+  });
+
+  it('returns the welcome instead of not-found when Gemini fails on a greeting', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const { json } = await chat(ask('hello'), deps(fetchMock));
+    expect(json).toMatchObject({ status: 'answered', source: 'local', citations: [] });
+    expect(json.answer).toContain('Welcome to KeepSafe');
   });
 
   it('when Gemini does not answer within the time limit', async () => {
