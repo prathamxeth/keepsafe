@@ -1,8 +1,9 @@
 // The browser's half of the vault key record. The Vault Password is used here and nowhere else: it derives the key
 // that unwraps the stored document key. Only public material (salt, wrapped key, canary) crosses to the server, through
 // the envelope endpoint.
-import { createVaultEnvelope, verifyAndUnwrapEnvelope } from '@/lib/security/vaultCrypto';
+import { createVaultEnvelope, openMetadata, verifyAndUnwrapEnvelope } from '@/lib/security/vaultCrypto';
 import { newVaultId, toPublicEnvelope, toRecord, vaultEnvelopeRecordSchema, type VaultEnvelopeRecord } from '@/lib/security/vaultEnvelope';
+import { listVaultDocuments } from './vaultDocuments';
 
 export const ENVELOPE_ENDPOINT = '/api/vault/envelope';
 
@@ -55,4 +56,37 @@ export async function createSafe(passphrase: string, now: string, fetcher: Fetch
   if (stored === null) throw new Error('The safe was saved but could not be read back.');
   const dek = await verifyAndUnwrapEnvelope(passphrase, toPublicEnvelope(stored));
   return { status: 'created', dek, record: stored };
+}
+
+export type SafeUnlock = { status: 'ok'; dek: CryptoKey } | { status: 'wrong' } | { status: 'unrecoverable' };
+
+/**
+ * Opens the safe on this device with the Vault Password, in this browser only.
+ *
+ * - A stored key record is unwrapped, so every session uses the same key.
+ * - No key record and no documents: the safe is new, so one is created and stored.
+ * - No key record but documents the server sealed with the password (made before key records existed): the password
+ *   is checked against the newest of them here, and only then is a key record created and stored.
+ * - No key record and only browser-encrypted documents: their key was never saved, so nothing can open them.
+ */
+export async function unlockSafe(passphrase: string, fetcher: FetchLike = browserFetch): Promise<SafeUnlock> {
+  const opened = await openSafe(passphrase, fetcher);
+  if (opened.status === 'ok') return { status: 'ok', dek: opened.dek };
+  if (opened.status === 'wrong') return { status: 'wrong' };
+
+  const { documents } = await listVaultDocuments(fetcher);
+  const newest = documents.find((document) => document.payload_kind === 'file');
+  if (documents.length > 0) {
+    if (newest === undefined) return { status: 'unrecoverable' };
+    try {
+      await openMetadata({ passphrase, encrypted_metadata: newest.encrypted_metadata, iv: newest.iv });
+    } catch {
+      return { status: 'wrong' };
+    }
+  }
+  const created = await createSafe(passphrase, new Date().toISOString(), fetcher);
+  if (created.status === 'created') return { status: 'ok', dek: created.dek };
+  // Another tab created the safe first. Its record decides.
+  const again = await openSafe(passphrase, fetcher);
+  return again.status === 'ok' ? { status: 'ok', dek: again.dek } : { status: 'wrong' };
 }

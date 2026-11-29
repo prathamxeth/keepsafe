@@ -108,9 +108,10 @@ async function check(name, fn) {
 
 // public/bg-sky.jpg is the whole browser window; nothing may be drawn over it as a second one.
 const OLD_CHROME = '[class*="bw-"], #papertrail-address, [role="toolbar"]';
-// Several regions on the dashboard are aria-live; these are Ask My Drawer's.
-const askSection = () => page.locator('section[aria-labelledby="ask-title"]');
-const askAnswer = () => askSection().locator('[aria-live="polite"]');
+// The dashboard's live message region belongs to the Ask Gemini chat card. With no Gemini API key,
+// the card answers from the local vault and renders receipt citations there.
+const chatSection = () => page.locator('section[aria-labelledby="chat-title"]');
+const chatAnswer = () => chatSection().locator('[aria-live="polite"]');
 const firstCardId = async () => {
   await page.goto('/', { waitUntil: 'networkidle' });
   return page.locator('[data-receipt-id]').first().getAttribute('data-receipt-id');
@@ -241,8 +242,11 @@ try {
 
   await check('Simulate email adds a receipt and live refresh shows it with countdown badges', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /Devices & sync/i }).click();
+    const devices = page.getByRole('dialog', { name: /Devices & sync/i });
+    await devices.waitFor({ state: 'visible' });
     const before = await page.locator('[data-receipt-id]').count();
-    await page.getByRole('button', { name: 'Simulate email receipt' }).click();
+    await devices.getByRole('button', { name: 'Simulate email receipt' }).click();
     await page.waitForFunction((n) => document.querySelectorAll('[data-receipt-id]').length > n, before, { timeout: 15_000 });
     const link = page.locator('a:has-text("View receipt")');
     await link.waitFor({ state: 'visible' });
@@ -270,24 +274,26 @@ try {
 
   await check('Ask My Drawer answers a warranty question and its citation opens the receipt page', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    await page.getByLabel('Your question').fill('When does my headphones warranty expire?');
-    await askSection().getByRole('button', { name: 'Ask', exact: true }).click();
-    const cited = askAnswer().locator('a[href^="/receipts/"]').first();
+    const chat = chatSection();
+    await chat.getByPlaceholder(/Ask|Message|question/i).fill('When does my headphones warranty expire?');
+    await chat.getByRole('button', { name: 'Send question' }).click();
+    const cited = chatAnswer().locator('a[href^="/receipts/"]').first();
     await cited.waitFor({ state: 'visible', timeout: 15_000 });
-    const answer = await askAnswer().innerText();
+    const answer = await chatAnswer().innerText();
     assert(/\d{4}-\d{2}-\d{2}|expires/i.test(answer), `unexpected answer: ${answer.slice(0, 80)}`);
     await Promise.all([page.waitForURL(/\/receipts\/\d+/), cited.click()]);
     assert(await page.locator('h1').count() === 1, 'the receipt page has no single h1');
-    return `answer cited a receipt; its link opened ${new URL(page.url()).pathname}`;
+    return `local vault answer cited a receipt; its link opened ${new URL(page.url()).pathname}`;
   });
 
   await check('Ask My Drawer handles a not-found question without citations', async () => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    await page.getByLabel('Your question').fill('Did I buy anything from Zanzibar Kite Works?');
-    await askSection().getByRole('button', { name: 'Ask', exact: true }).click();
-    await askAnswer().filter({ hasText: /couldn.t find|no matching/i }).waitFor({ timeout: 15_000 });
-    assert(await askAnswer().locator('a[href^="/receipts/"]').count() === 0, 'a not-found answer still showed citations');
-    return 'not_found answered with no citations';
+    const chat = chatSection();
+    await chat.getByPlaceholder(/Ask|Message|question/i).fill('Did I buy anything from Zanzibar Kite Works?');
+    await chat.getByRole('button', { name: 'Send question' }).click();
+    await chatAnswer().filter({ hasText: /couldn.t find|no matching/i }).waitFor({ timeout: 15_000 });
+    assert(await chatAnswer().locator('a[href^="/receipts/"]').count() === 0, 'a not-found answer still showed citations');
+    return 'local vault not_found answered with no citations';
   });
 
   await check('An unknown receipt shows the themed 404 inside the pane', async () => {

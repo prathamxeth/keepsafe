@@ -7,7 +7,6 @@ import { motion } from 'motion/react';
 import { LoaderCircle, MessageSquareText, Search, TriangleAlert } from 'lucide-react';
 import type { ParsedFilter } from '@/lib/ask/parseQuestion';
 import type { AskResponse, Citation, DocumentCitation } from '@/lib/ask/types';
-import { encodePassphraseHeader } from '@/lib/documents/passphraseHeader';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { formatDate } from './format';
 import { INTENT_LABELS } from './labels';
@@ -45,15 +44,13 @@ export function AskBar() {
     if (trimmed === '' || state.kind === 'loading') return;
     setState({ kind: 'loading' });
     try {
-      // While the Personal Vault is unlocked, its passphrase goes with the question so documents can
-      // be answered. It is sent as a header, never in the body, and never stored by this component.
-      const passphrase = vaultSession.getPassphrase();
+      // Document questions are answered from public metadata, so the Vault Password never leaves the browser.
       const res = await fetch('/api/ask', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(passphrase === null ? {} : { 'X-Vault-Passphrase': encodePassphraseHeader(passphrase) }) },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: trimmed }),
       });
-      if (passphrase !== null) vaultSession.touch();
+      vaultSession.touch();
       const body: unknown = await res.json().catch(() => null);
       if (res.ok && isAskResponse(body)) setState({ kind: 'answer', response: body });
       else if ((body as { error?: string } | null)?.error === 'ungrounded_answer') {

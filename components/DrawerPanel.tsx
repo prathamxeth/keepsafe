@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button, Glass } from 'open-glass-ui';
 import { motion } from 'motion/react';
+import { SimulateEmailButton } from './SimulateEmailButton';
 
 const MotionColumn = motion.div as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -118,6 +119,15 @@ export function ConnectDevicesPanel() {
         <p className="mt-1 text-xs leading-relaxed text-[#4E6784]">
           Everything stays on your network: phones and other computers post to this KeepSafe server directly.
         </p>
+      </div>
+      <div className="rounded-xl border border-[#9BA4B2]/45 bg-white/40 p-3">
+        <h3 className="text-sm font-semibold text-[#172B46]">Test receipt ingestion</h3>
+        <p className="mt-1 text-xs leading-relaxed text-[#4E6784]">
+          Simulate an incoming receipt email to see a new card and its countdown badges appear, before connecting a real device.
+        </p>
+        <div className="mt-2">
+          <SimulateEmailButton />
+        </div>
       </div>
       <ul className="grid gap-2">
         {DEVICE_GUIDES.map((guide) => {

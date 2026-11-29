@@ -1,6 +1,8 @@
 // The Personal Vault UI, server-rendered: what a visitor sees before unlocking, and the accessibility
 // contract of the tabs and the unlock dialog. Client behavior (timers, fetch) is covered by
 // vaultSession.test.ts and the integration tests; effects do not run in a server render.
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -72,5 +74,27 @@ describe('VaultUnlockModal', () => {
     expect(text(html)).toContain('Vault Password');
     expect(html).toContain('aria-label="Close"');
     expect(text(html)).toContain('Cancel');
+  });
+});
+
+describe('the Vault Password stays in the browser', () => {
+  const source = (name: string): string => fs.readFileSync(path.join(process.cwd(), 'components', name), 'utf8');
+
+  it('unlocks and sets up through the stored key record, never by making a fresh key in memory', () => {
+    for (const name of ['VaultUnlockModal.tsx', 'OnboardingFlow.tsx']) {
+      expect(source(name), name).toContain('unlockSafe(passphrase)');
+      expect(source(name), name).not.toContain('createVaultEnvelope');
+    }
+  });
+
+  it('lists, reveals and downloads without sending a password to the server', () => {
+    const vault = source('PersonalVault.tsx');
+    expect(vault).toContain('listVaultDocuments()');
+    expect(vault).toContain('revealVaultDocument(');
+    expect(vault).toContain('downloadVaultDocument(');
+    expect(vault).not.toContain('JSON.stringify({ passphrase');
+    for (const name of fs.readdirSync(path.join(process.cwd(), 'components'))) {
+      if (/\.tsx?$/.test(name)) expect(source(name), name).not.toMatch(/X-Vault-Passphrase|encodePassphraseHeader/);
+    }
   });
 });

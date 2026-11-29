@@ -260,24 +260,30 @@ describe('unlock, list, reveal, download', () => {
     expect((await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: PASS }, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }), deps())).status).toBe(403);
   });
 
-  it('lists summaries only when unlocked, and the list never carries an ID number', async () => {
+  it('lists documents without any password, and the list never carries an ID number or a key', async () => {
     await upload();
-    expect((await handleListDocuments(listRequest(), deps())).status).toBe(401);
-    const wrong = await handleListDocuments(listRequest('not the passphrase'), deps());
-    expect(wrong.status).toBe(401);
-    expect(await wrong.json()).toEqual({ error: 'wrong_passphrase' });
-    expect((await handleListDocuments(listRequest('short'), deps())).status).toBe(400);
-    const res = await handleListDocuments(listRequest(PASS), deps());
+    const res = await handleListDocuments(listRequest(), deps());
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
     const text = await res.text();
     expect(JSON.parse(text).documents).toEqual([
-      expect.objectContaining({ id: 1, doc_type: 'passport', title: 'Passport - ASHA VERMA', identifier_masked: 'XXXX4567', expires_on: '2031-04-11', reminder_days: [90, 30, 7], needs_review: false }),
+      expect.objectContaining({ id: 1, doc_type: 'passport', title: 'Passport - ASHA VERMA', identifier_masked: 'XXXX4567', expires_on: '2031-04-11', reminder_days: [90, 30, 7], needs_review: false, mime_type: 'application/pdf', payload_kind: 'file' }),
     ]);
-    for (const secret of [PASSPORT_NO, DOB, ADDRESS, 'encrypted_metadata', '"iv"', 'stored_path', 'sha256']) expect(text, secret).not.toContain(secret);
+    // The envelope fields are ciphertext, so the plain values and the storage location never appear.
+    for (const secret of [PASSPORT_NO, DOB, ADDRESS, PASS, 'stored_path', 'sha256', 'passphrase']) expect(text, secret).not.toContain(secret);
+  });
+
+  it('answers the same list whether or not a password header arrives, and never reads it', async () => {
+    await upload();
+    const plain = await (await handleListDocuments(listRequest(), deps())).text();
+    expect(await (await handleListDocuments(listRequest(PASS), deps())).text()).toBe(plain);
+    expect(await (await handleListDocuments(listRequest('not the passphrase'), deps())).text()).toBe(plain);
+    expect((await handleListDocuments(new Request('http://localhost/api/documents', { headers: { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' } }), deps())).status).toBe(403);
+    expect((await handleListDocuments(new Request('http://localhost/api/documents?holder=Stranger'), deps())).status).toBe(400);
   });
 
   it('lists nothing, and says so, for a vault with no documents', async () => {
-    const res = await handleListDocuments(listRequest(PASS), deps());
+    const res = await handleListDocuments(listRequest(), deps());
     expect(await res.json()).toEqual({ initialized: false, documents: [] });
   });
 
@@ -456,7 +462,9 @@ describe('GET /llms.txt', () => {
   it('describes the Personal Vault and promises no ID number, and contains none', async () => {
     const body = await handleLlmsTxt().text();
     expect(body).toBe(LLMS_TXT);
-    for (const needle of ['/api/documents', 'scope=all|receipts|documents', 'X-Vault-Passphrase', 'never']) expect(body, needle).toContain(needle);
+    for (const needle of ['/api/documents', 'scope=all|receipts|documents', '/api/vault/envelope', '/api/vault/backup', 'never']) expect(body, needle).toContain(needle);
+    // No request carries the Vault Password, so the description names no password header and no reveal call.
+    for (const gone of ['X-Vault-Passphrase', 'passphrase-protected']) expect(body, gone).not.toContain(gone);
     // No ID-number-shaped value anywhere in the document: twelve digits, a PAN, or a passport number.
     expect(body).not.toMatch(/\b\d{12}\b|\b[A-Z]{5}\d{4}[A-Z]\b|\b[A-Z]\d{7}\b/);
   });

@@ -1,15 +1,18 @@
-// The Safe backup actions. A backup is downloaded and uploaded without any passphrase. Every check that needs the Vault
-// Password runs in this browser, against the key record the server stores, before a file is sent.
+// The Safe backup actions. No request carries the Vault Password. Every check that needs it runs in this browser, against
+// the key record the server stores, before a backup is made or a file is sent.
 import { envelopeUsesKey, openMetadata, verifyAndUnwrapEnvelope } from '@/lib/security/vaultCrypto';
 import { backupFileName, BackupFormatError, countBackup, parseBackup, type BackupArchive } from '@/lib/security/vaultBackup';
 import { toPublicEnvelope } from '@/lib/security/vaultEnvelope';
 import { ENVELOPE_ENDPOINT, openSafe, type FetchLike } from './vaultSafe';
+
+export type { FetchLike };
 
 export const BACKUP_ENDPOINT = '/api/vault/backup';
 
 const NETWORK_FAILURE = 'Could not reach KeepSafe. Is it still running?';
 const DIFFERENT_SAFE = 'This backup belongs to a different safe, so nothing was restored.';
 const NO_KEY_RECORD = 'This backup has documents but no key record, so they cannot be checked against your Vault Password. Nothing was restored.';
+const NO_SAVED_KEY = 'This safe has documents but no saved key record, so a backup could not be restored later. Nothing was made.';
 const OTHER_PASSWORD = 'This backup was made with a different Vault Password, so nothing was restored.';
 const SAFE_FILE_NAME = /^[A-Za-z0-9._-]+$/;
 const browserFetch: FetchLike = (input, init) => fetch(input, init);
@@ -62,6 +65,7 @@ export function summarizeRestore(report: RestoreReport): string {
 export function describeBackupFailure(status: number, code: string | null, action: 'download' | 'restore'): string {
   if (code === 'different_safe') return DIFFERENT_SAFE;
   if (code === 'backup_cannot_verify' || status === 422) return NO_KEY_RECORD;
+  if (code === 'cannot_verify_safe') return NO_SAVED_KEY;
   if (code === 'backup_incomplete') {
     return "Some encrypted files are missing from this device's storage, so a complete backup cannot be made. Your safe was not changed.";
   }
@@ -81,11 +85,16 @@ function fileNameFrom(response: Response): string | null {
   return match !== null && SAFE_FILE_NAME.test(match[1]) ? match[1] : null;
 }
 
-/** Downloads the whole safe. It needs no passphrase: the file holds ciphertext and public key material only. */
-export async function downloadSafeBackup(fetcher: FetchLike = browserFetch): Promise<DownloadOutcome> {
+/**
+ * Downloads the whole safe. The Vault Password is checked here, against the stored key record, before anything is
+ * requested. It is never sent: the file holds ciphertext and public key material only.
+ */
+export async function downloadSafeBackup(passphrase: string, fetcher: FetchLike = browserFetch): Promise<DownloadOutcome> {
   let response: Response;
   let text: string;
   try {
+    const safe = await openSafe(passphrase, fetcher);
+    if (safe.status === 'wrong') return { ok: false, message: "That Vault Password doesn't open this safe." };
     response = await fetcher(BACKUP_ENDPOINT, { cache: 'no-store' });
     if (!response.ok) return { ok: false, message: await failureMessage(response, 'download') };
     text = await response.text();

@@ -24,7 +24,12 @@ export async function handleExportVaultBackup(request: Request, deps: VaultBacku
   if (cross !== null) return cross;
   const now = new Date();
   try {
-    const text = await sealBackup(await buildSafeBackup(await storeOf(deps), now));
+    const content = await buildSafeBackup(await storeOf(deps), now);
+    // Browser-encrypted documents can only be opened with the stored key record. Without it the file could never be restored.
+    if (content.vault.envelope === null && content.documents.some((document) => document.ciphertext_kind === 'payload')) {
+      return json({ error: 'cannot_verify_safe', message: 'This safe has documents but no saved key record, so a backup could not be restored.' }, 409);
+    }
+    const text = await sealBackup(content);
     if (text.length > MAX_BACKUP_CHARACTERS) return tooLarge();
     return new Response(text, {
       status: 200,

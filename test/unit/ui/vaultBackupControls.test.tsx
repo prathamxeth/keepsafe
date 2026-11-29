@@ -1,11 +1,14 @@
 // Safe backup controls in the Devices panel: what the person sees, and the plain-English account of
-// every download and restore. The network is injected, so no server or browser is needed.
+// every download and restore. The network is injected, so no server or browser is needed. The Vault Password is checked
+// in the browser against the stored key record, so no call carries it. Whole flows against the real handlers are in
+// test/integration/vault-sessions.test.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LOCKED_BACKUP_HINT, VaultBackupControls } from '@/components/VaultBackupControls';
+import { ENVELOPE_ENDPOINT } from '@/components/vaultSafe';
 import {
   BACKUP_ENDPOINT,
   describeBackupFailure,
@@ -15,11 +18,13 @@ import {
   type RestoreReport,
   summarizeRestore,
 } from '@/components/vaultBackupFlow';
-import { encodePassphraseHeader } from '@/lib/documents/passphraseHeader';
 import { type BackupContent, sealBackup } from '@/lib/security/vaultBackup';
+import { createVaultEnvelope } from '@/lib/security/vaultCrypto';
+import { toRecord } from '@/lib/security/vaultEnvelope';
 import { createVaultSession } from '@/lib/security/vaultSession';
 
 const PASS = 'correct horse battery staple';
+const OTHER_PASS = 'a different passphrase entirely';
 const NOW = '2026-03-14T10:00:00.000Z';
 /** Timers are stubbed so a session never keeps the test process alive. */
 const quietSession = () => createVaultSession({ setTimer: () => undefined, clearTimer: () => undefined });
@@ -27,6 +32,18 @@ const quietSession = () => createVaultSession({ setTimer: () => undefined, clear
 async function emptyBackupText(): Promise<string> {
   const content: BackupContent = { format: 'keepsafe-backup', version: 1, created_at: NOW, vault: { envelope: null }, documents: [], receipts: [] };
   return sealBackup(content);
+}
+
+/** The answer to GET /api/vault/envelope for a safe that this password opens. */
+async function storedKeyRecord(passphrase = PASS, vaultId = 'vault-one'): Promise<Response> {
+  const created = await createVaultEnvelope(passphrase, vaultId, NOW);
+  return Response.json({ envelope: toRecord(created.envelope) });
+}
+const noKeyRecord = (): Response => Response.json({ envelope: null });
+
+/** True when nothing in any call carries the Vault Password or a header made from it. */
+function carriesNoPassword(calls: Array<{ input: string; init: RequestInit | undefined }>): boolean {
+  return calls.every((call) => !JSON.stringify(call).includes(PASS) && !/x-vault-passphrase/i.test(JSON.stringify(call.init?.headers ?? {})));
 }
 
 /** A fetch that answers with the queued responses, in order, and records every call. */
@@ -97,29 +114,40 @@ describe('Safe backup controls', () => {
 });
 
 describe('downloading the safe', () => {
-  it('asks for the whole safe with the Vault Password header, and reports what the file holds', async () => {
+  it('checks the password against the stored key record, asks for the whole safe, and reports what the file holds', async () => {
     const response = new Response(await emptyBackupText(), {
       status: 200,
       headers: { 'content-disposition': 'attachment; filename="keepsafe-backup-2026-03-14.keepsafe.json"' },
     });
-    const { fetcher, calls } = fetchReturning(response);
+    const { fetcher, calls } = fetchReturning(await storedKeyRecord(), response);
     const outcome = await downloadSafeBackup(PASS, fetcher);
     expect(outcome).toMatchObject({
       ok: true,
       fileName: 'keepsafe-backup-2026-03-14.keepsafe.json',
       message: 'Backup ready: 0 documents and 0 receipts.',
     });
-    expect(calls[0].input).toBe(BACKUP_ENDPOINT);
-    expect((calls[0].init?.headers as Record<string, string>)['X-Vault-Passphrase']).toBe(encodePassphraseHeader(PASS));
+    expect(calls.map((call) => call.input)).toEqual([ENVELOPE_ENDPOINT, BACKUP_ENDPOINT]);
+    expect(carriesNoPassword(calls)).toBe(true);
+  });
+
+  it('refuses a wrong Vault Password before asking the server for the backup', async () => {
+    const { fetcher, calls } = fetchReturning(await storedKeyRecord(OTHER_PASS));
+    expect(await downloadSafeBackup(PASS, fetcher)).toEqual({ ok: false, message: "That Vault Password doesn't open this safe." });
+    expect(calls.map((call) => call.input)).toEqual([ENVELOPE_ENDPOINT]);
+  });
+
+  it('makes a backup of a safe that has no key record yet, because only receipts can be in it', async () => {
+    const { fetcher } = fetchReturning(noKeyRecord(), new Response(await emptyBackupText(), { status: 200 }));
+    expect(await downloadSafeBackup(PASS, fetcher)).toMatchObject({ ok: true });
   });
 
   it.each<[number, string, string]>([
-    [401, 'vault_locked', 'Unlock your Personal Vault first'],
-    [401, 'wrong_passphrase', "doesn't open this safe"],
-    [409, 'cannot_verify_safe', "can't check your Vault Password"],
+    [409, 'cannot_verify_safe', 'no saved key record'],
     [500, 'backup_incomplete', "missing from this device's storage"],
+    [413, 'backup_too_large', 'too large'],
+    [500, 'backup_failed', 'could not be made'],
   ])('explains a %i answer (%s) in plain words', async (status, error, expected) => {
-    const { fetcher } = fetchReturning(Response.json({ error }, { status }));
+    const { fetcher } = fetchReturning(noKeyRecord(), Response.json({ error }, { status }));
     const outcome = await downloadSafeBackup(PASS, fetcher);
     expect(outcome.ok).toBe(false);
     expect(outcome.message).toContain(expected);
@@ -131,7 +159,7 @@ describe('downloading the safe', () => {
   });
 
   it('refuses to save a file that does not check out', async () => {
-    const { fetcher } = fetchReturning(new Response('{"format":"other"}', { status: 200 }));
+    const { fetcher } = fetchReturning(noKeyRecord(), new Response('{"format":"other"}', { status: 200 }));
     expect(await downloadSafeBackup(PASS, fetcher)).toEqual({
       ok: false,
       message: 'The backup came back damaged, so it was not saved. Try again.',
@@ -140,24 +168,24 @@ describe('downloading the safe', () => {
 });
 
 describe('restoring a backup file', () => {
-  it('checks the file, sends it with the Vault Password header, and reports progress and what was added', async () => {
+  it('checks the file and the password here, sends the file, and reports progress and what was added', async () => {
     const restored: RestoreReport = {
       status: 'restored',
       documents: { added: 2, already_present: 1, failed: 0 },
       receipts: { added: 0, already_present: 0, failed: 0 },
       key_record_restored: true,
     };
-    const { fetcher, calls } = fetchReturning(Response.json(restored, { status: 200 }));
+    const { fetcher, calls } = fetchReturning(await storedKeyRecord(), Response.json(restored, { status: 200 }));
     const stages: string[] = [];
     const outcome = await restoreFromBackup(await emptyBackupText(), PASS, { fetcher, onStage: (stage) => stages.push(stage) });
-    expect(stages).toEqual(['Checking the backup file…', 'Adding what is missing from your safe…']);
+    expect(stages).toEqual(['Checking the backup file…', 'Checking it against your safe on this device…', 'Adding what is missing from your safe…']);
     expect(outcome).toEqual({
       ok: true,
       report: restored,
       message: "Added 2 documents. 1 item was already in your safe and skipped. Your safe's unlock details were restored.",
     });
-    expect(calls[0].init?.method).toBe('POST');
-    expect((calls[0].init?.headers as Record<string, string>)['X-Vault-Passphrase']).toBe(encodePassphraseHeader(PASS));
+    expect(calls[1].init?.method).toBe('POST');
+    expect(carriesNoPassword(calls)).toBe(true);
   });
 
   it('stops before sending a file that is not a KeepSafe backup', async () => {
@@ -169,14 +197,27 @@ describe('restoring a backup file', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('refuses a wrong Vault Password, and sends nothing but the read of the key record', async () => {
+    const { fetcher, calls } = fetchReturning(await storedKeyRecord(OTHER_PASS));
+    expect(await restoreFromBackup(await emptyBackupText(), PASS, { fetcher })).toEqual({ ok: false, message: "That Vault Password doesn't open this safe." });
+    expect(calls.map((call) => call.input)).toEqual([ENVELOPE_ENDPOINT]);
+  });
+
+  it('refuses to restore on a device that has no safe yet', async () => {
+    const { fetcher, calls } = fetchReturning(noKeyRecord());
+    const outcome = await restoreFromBackup(await emptyBackupText(), PASS, { fetcher });
+    expect(outcome).toEqual({ ok: false, message: 'This device has no safe yet. Create one first.' });
+    expect(calls).toHaveLength(1);
+  });
+
   it.each<[number, string, string]>([
-    [401, 'backup_wrong_passphrase', 'made with a different Vault Password'],
-    [401, 'wrong_passphrase', "doesn't open this safe"],
     [409, 'different_safe', 'belongs to a different safe'],
     [422, 'backup_cannot_verify', 'no key record'],
     [413, 'backup_too_large', 'too large'],
+    [400, 'invalid_backup', 'not a valid KeepSafe backup'],
+    [500, 'restore_failed', 'could not be restored'],
   ])('explains a %i answer (%s) and says nothing was changed where that is true', async (status, error, expected) => {
-    const { fetcher } = fetchReturning(Response.json({ error }, { status }));
+    const { fetcher } = fetchReturning(await storedKeyRecord(), Response.json({ error }, { status }));
     const outcome = await restoreFromBackup(await emptyBackupText(), PASS, { fetcher });
     expect(outcome.ok).toBe(false);
     expect(outcome.message).toContain(expected);
@@ -207,12 +248,9 @@ describe('plain-English summaries', () => {
 
   it('keeps technical terms out of everything the person reads', () => {
     const codes = [
-      'backup_wrong_passphrase',
       'backup_cannot_verify',
       'different_safe',
       'backup_incomplete',
-      'vault_locked',
-      'wrong_passphrase',
       'cannot_verify_safe',
       'invalid_backup',
       'backup_too_large',

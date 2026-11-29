@@ -1,19 +1,31 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import Link from 'next/link';
 import { Badge, Button, Glass, Input } from 'open-glass-ui';
 import { motion, AnimatePresence } from 'motion/react';
 import { KeyRound, LoaderCircle, MessageSquareText, Send, Settings, TriangleAlert, X } from 'lucide-react';
+import { MAX_QUESTION_LENGTH } from '@/lib/ask/parseQuestion';
+import type { AskResponse } from '@/lib/ask/types';
+import { vaultSession } from '@/lib/security/vaultSession';
 
 const STORAGE_KEY = 'keepsafe_gemini_key';
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
 const GEMINI_KEY_VERIFY_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+
+interface ReceiptCitation {
+  receiptId: number;
+  merchant: string | null;
+  href: string;
+}
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   followUps?: string[];
+  /** Present only on answers grounded in the local vault (no Gemini key configured). */
+  citations?: ReceiptCitation[];
 }
 
 interface GeminiResponse {
@@ -22,6 +34,49 @@ interface GeminiResponse {
       parts?: Array<{ text?: string }>;
     };
   }>;
+}
+
+function isAskResponse(value: unknown): value is AskResponse {
+  const v = value as AskResponse;
+  return typeof v === 'object' && v !== null && (v.status === 'answered' || v.status === 'not_found') && typeof v.answer === 'string' && Array.isArray(v.citations);
+}
+
+interface VaultAnswer {
+  text: string;
+  citations: ReceiptCitation[];
+}
+
+/**
+ * Answers a question straight from the local vault via POST /api/ask: grounded in stored receipts,
+ * cited, no external secret header, and no secret value is sent to the server. Used as the chat's
+ * out-of-the-box path whenever no Gemini key is configured.
+ */
+async function askVault(question: string): Promise<VaultAnswer> {
+  const res = await fetch('/api/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  vaultSession.touch();
+  const body: unknown = await res.json().catch(() => null);
+
+  if (!isAskResponse(body)) {
+    if ((body as { error?: string } | null)?.error === 'ungrounded_answer') throw new Error('UNGROUNDED_ANSWER');
+    if (res.status === 400) throw new Error('INVALID_QUESTION');
+    throw new Error('VAULT_REQUEST_FAILED');
+  }
+
+  const citations = new Map<number, ReceiptCitation>();
+  for (const citation of body.citations) {
+    if (citation.kind !== 'receipt' || citation.receipt_id === null || citations.has(citation.receipt_id)) continue;
+    citations.set(citation.receipt_id, {
+      receiptId: citation.receipt_id,
+      merchant: citation.merchant,
+      href: `/receipts/${citation.receipt_id}`,
+    });
+  }
+
+  return { text: body.answer, citations: [...citations.values()] };
 }
 
 interface ChatState {
@@ -183,6 +238,28 @@ export function GeminiChatPanel() {
     setInput('');
     setState({ kind: 'loading' });
 
+    // With no Gemini key configured, answer straight from the local vault instead of asking for
+    // one: the chat works immediately, with a grounded, cited answer from /api/ask. Adding a key
+    // later switches later questions to Gemini.
+    if (apiKey === null) {
+      try {
+        const { text, citations } = await askVault(trimmed);
+        const assistantMessage: Message = { id: generateId(), role: 'assistant', text, citations };
+        setMessages((prev) => [...prev, assistantMessage]);
+        setState({ kind: 'idle' });
+      } catch (err) {
+        const error = err as Error;
+        if (error.message === 'UNGROUNDED_ANSWER') {
+          setState({ kind: 'error', message: 'The answer could not be checked against your receipts, so it is not shown.' });
+        } else if (error.message === 'INVALID_QUESTION') {
+          setState({ kind: 'error', message: `Ask a question of 1 to ${MAX_QUESTION_LENGTH} characters.` });
+        } else {
+          setState({ kind: 'error', message: 'Could not reach the vault. Please check your connection.' });
+        }
+      }
+      return;
+    }
+
     try {
       const response = await sendToGemini(trimmed);
       const { main, followUps } = parseFollowUps(response);
@@ -197,10 +274,7 @@ export function GeminiChatPanel() {
       setState({ kind: 'idle' });
     } catch (err) {
       const error = err as Error;
-      if (error.message === 'NO_API_KEY') {
-        setState({ kind: 'error', message: 'Add your Gemini API key to start chatting.' });
-        setShowKeyInput(true);
-      } else if (error.message === 'INVALID_API_KEY') {
+      if (error.message === 'INVALID_API_KEY') {
         setState({ kind: 'error', message: 'That API key is invalid. Please check and try again.' });
         setShowKeyInput(true);
       } else if (error.message === 'RATE_LIMITED') {
@@ -362,8 +436,8 @@ export function GeminiChatPanel() {
         )}
       </AnimatePresence>
 
-      {/* Messages area */}
-      <div ref={scrollRef} className="mt-3 flex-1 space-y-3 overflow-y-auto" style={{ maxHeight: '320px' }}>
+      {/* Messages area. aria-live announces new answers, including vault-grounded citations. */}
+      <div ref={scrollRef} aria-live="polite" className="mt-3 flex-1 space-y-3 overflow-y-auto" style={{ maxHeight: '320px' }}>
         {isEmpty && (
           <div className="space-y-3 py-2">
             <p className="text-sm text-[#4E6784]">
@@ -390,6 +464,24 @@ export function GeminiChatPanel() {
         {messages.map((msg) => (
           <div key={msg.id} className={`rounded-xl px-3 py-2 ${msg.role === 'user' ? 'bg-[#3B74B4]/10 ml-6' : 'bg-white/60 mr-6'}`}>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#172B46]">{msg.text}</p>
+            {msg.citations && msg.citations.length > 0 && (
+              <div className="mt-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-[#5B6E87]">Cited receipts</p>
+                <ul className="mt-1.5 space-y-1">
+                  {msg.citations.map((citation) => (
+                    <li key={citation.href}>
+                      <Link
+                        href={citation.href}
+                        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-[#334A66] transition-colors hover:bg-white/70 hover:text-[#0F1E33]"
+                      >
+                        <span className="font-semibold text-[#2F639D]">#{citation.receiptId}</span>
+                        <span>{citation.merchant ?? 'Receipt'}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {msg.followUps && msg.followUps.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {msg.followUps.map((q) => (
@@ -440,7 +532,13 @@ export function GeminiChatPanel() {
           disabled={state.kind === 'loading'}
           className="!flex-1 !rounded-xl !py-2 !text-sm"
         />
-        <Button type="submit" variant="primary" disabled={state.kind === 'loading' || input.trim() === ''} className="!px-3">
+        <Button
+          type="submit"
+          aria-label="Send question"
+          variant="primary"
+          disabled={state.kind === 'loading' || input.trim() === ''}
+          className="!px-3"
+        >
           {state.kind === 'loading' ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Send aria-hidden="true" className="h-4 w-4" />}
         </Button>
       </form>

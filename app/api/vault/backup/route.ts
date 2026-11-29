@@ -2,7 +2,7 @@ import { handleExportVaultBackup, handleImportVaultBackup } from '@/lib/api/vaul
 
 export const runtime = 'nodejs';
 
-/** GET /api/vault/backup: the safe as one .keepsafe.json file. Needs the Vault Password header. */
+/** GET /api/vault/backup: the safe as one .keepsafe.json file. No password is sent. */
 export async function GET(request: Request): Promise<Response> {
   try {
     return await handleExportVaultBackup(request);
@@ -11,7 +11,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-/** POST /api/vault/backup: adds what the safe is missing from a backup file. Needs the Vault Password header. */
+/** POST /api/vault/backup: adds what the safe is missing from a backup file. No password is sent. */
 export async function POST(request: Request): Promise<Response> {
   try {
     return await handleImportVaultBackup(request);

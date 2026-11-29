@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from 'r
 import { Button, Glass, Input } from 'open-glass-ui';
 import { motion, AnimatePresence } from 'motion/react';
 import { Check, CircleX, CloudUpload, KeyRound, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
-import { createVaultEnvelope, isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
+import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
+import { unlockSafe } from './vaultSafe';
 
 const STORAGE_KEY = 'keepsafe_gemini_key';
 
@@ -57,7 +58,17 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
 
     setBusy(true);
     try {
-      const created = await createVaultEnvelope(passphrase, 'default', new Date().toISOString());
+      // A new safe stores its key record on this device before the password is accepted, so the next session can unwrap
+      // it. A safe that already exists is opened with this password instead of being replaced.
+      const created = await unlockSafe(passphrase);
+      if (created.status === 'wrong') {
+        setError("This device already has a safe, and that password doesn't open it.");
+        return;
+      }
+      if (created.status === 'unrecoverable') {
+        setError('This safe has documents whose key was never saved, so they cannot be opened.');
+        return;
+      }
       vaultSession.unlock(passphrase, { dek: created.dek });
       setPassphrase('');
       setConfirm('');

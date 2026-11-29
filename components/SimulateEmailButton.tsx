@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from 'open-glass-ui';
 import { LoaderCircle, MailPlus } from 'lucide-react';
@@ -18,7 +17,6 @@ const TONE = { ok: 'text-[#0A6B47]', info: 'text-[#334A66]', error: 'text-[#C42B
 
 /** Posts a canned receipt email to /api/ingest/email. Each click is a new order, so a new receipt. */
 export function SimulateEmailButton() {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
@@ -36,7 +34,7 @@ export function SimulateEmailButton() {
       const first = body?.results?.[0];
       if (first?.status === 'created' || first?.status === 'needs_review') {
         setOutcome({ tone: 'ok', text: `Email from ${payload.from} added.`, receiptId: first.receiptId ?? undefined });
-        router.refresh();
+        // LiveRefresh watches the vault version and refreshes the receipt list for us.
       } else if (first?.status === 'duplicate') {
         setOutcome({ tone: 'info', text: 'That email is already in your vault.', receiptId: first.receiptId ?? undefined });
       } else {

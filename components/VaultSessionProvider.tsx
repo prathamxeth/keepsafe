@@ -18,13 +18,16 @@ interface VaultSessionProviderProps {
 export function VaultSessionProvider({ children, session = vaultSession }: VaultSessionProviderProps) {
   useEffect(() => {
     const clearOnPageExit = (): void => session.lock();
+    // `unload` is deliberately not used: Chrome now ships a default Permissions Policy that
+    // disables it (https://developer.chrome.com/docs/web-platform/deprecating-unload), so a
+    // listener here only produces a "Permissions policy violation: unload is not allowed in
+    // this document" console error on every navigation. `pagehide` is the modern replacement
+    // Chrome recommends and already covers this cleanup.
     window.addEventListener('pagehide', clearOnPageExit);
     window.addEventListener('beforeunload', clearOnPageExit);
-    window.addEventListener('unload', clearOnPageExit);
     return () => {
       window.removeEventListener('pagehide', clearOnPageExit);
       window.removeEventListener('beforeunload', clearOnPageExit);
-      window.removeEventListener('unload', clearOnPageExit);
       session.lock();
     };
   }, [session]);

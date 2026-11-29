@@ -1,5 +1,9 @@
 // The /api/documents route files stay thin: each calls its lib/api handler and maps an unexpected
 // error to 500. These tests mock only that handler, as route-errors-coverage.test.ts does.
+//
+// The routes carry no Vault Password. There is no unlock POST and no reveal route: the browser unwraps the key from the
+// stored key record and decrypts the ciphertext these routes return.
+import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
@@ -16,7 +20,7 @@ const req = (): Request => new Request('http://localhost', { method: 'POST' });
 
 describe('/api/documents', () => {
   it('exports only the names Next.js allows, and returns the handler response', async () => {
-    vi.doMock('@/lib/api/documents', () => ({ handleListDocuments: ok, handleCreateDocument: ok }));
+    vi.doMock('@/lib/api/documents', () => ({ handleListDocuments: ok, handleCreateEncryptedDocument: ok }));
     const route = await import('@/app/api/documents/route');
     expect(Object.keys(route).sort()).toEqual(['GET', 'POST', 'runtime']);
     expect(route.runtime).toBe('nodejs');
@@ -25,7 +29,7 @@ describe('/api/documents', () => {
   });
 
   it('maps an unexpected error to a bare 500 that leaks nothing', async () => {
-    vi.doMock('@/lib/api/documents', () => ({ handleListDocuments: boom, handleCreateDocument: boom }));
+    vi.doMock('@/lib/api/documents', () => ({ handleListDocuments: boom, handleCreateEncryptedDocument: boom }));
     const route = await import('@/app/api/documents/route');
     for (const res of [await route.GET(new Request('http://localhost')), await route.POST(req())]) {
       expect(res.status).toBe(500);
@@ -35,42 +39,40 @@ describe('/api/documents', () => {
 });
 
 describe('/api/documents/unlock', () => {
-  it('returns the handler response, and maps an error to 500', async () => {
-    vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: ok, handleUnlock: ok }));
+  it('only reports whether a safe exists, and maps an error to 500', async () => {
+    vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: ok }));
     let route = await import('@/app/api/documents/unlock/route');
-    expect(Object.keys(route).sort()).toEqual(['GET', 'POST', 'runtime']);
+    expect(Object.keys(route).sort()).toEqual(['GET', 'runtime']);
     expect((await route.GET()).status).toBe(200);
-    expect((await route.POST(req())).status).toBe(200);
     vi.doUnmock('@/lib/api/documents');
     vi.resetModules();
-    vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: boom, handleUnlock: boom }));
+    vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: boom }));
     route = await import('@/app/api/documents/unlock/route');
     expect((await route.GET()).status).toBe(500);
-    expect((await route.POST(req())).status).toBe(500);
   });
 });
 
-describe('/api/documents/[id] and /file', () => {
-  it('pass the id to the handler and map an error to 500', async () => {
+describe('/api/documents/[id]/file', () => {
+  it('passes the id to the handler, offers GET only, and maps an error to 500', async () => {
     const seen: string[] = [];
     vi.doMock('@/lib/api/documents', () => ({
-      handleRevealDocument: async (_r: Request, id: string) => (seen.push(`reveal:${id}`), ok()),
-      handleDocumentFile: async (_r: Request, id: string) => (seen.push(`file:${id}`), ok()),
+      handleEncryptedDocumentFile: async (_r: Request, id: string) => (seen.push(`file:${id}`), ok()),
     }));
-    let reveal = await import('@/app/api/documents/[id]/route');
     let file = await import('@/app/api/documents/[id]/file/route');
-    expect(Object.keys(reveal).sort()).toEqual(['POST', 'runtime']);
-    expect(Object.keys(file).sort()).toEqual(['GET', 'POST', 'runtime']);
-    expect((await reveal.POST(req(), params)).status).toBe(200);
-    expect((await file.POST(req(), params)).status).toBe(200);
-    expect(seen).toEqual(['reveal:1', 'file:1']);
+    expect(Object.keys(file).sort()).toEqual(['GET', 'runtime']);
+    expect((await file.GET(new Request('http://localhost'), params)).status).toBe(200);
+    expect(seen).toEqual(['file:1']);
 
     vi.doUnmock('@/lib/api/documents');
     vi.resetModules();
-    vi.doMock('@/lib/api/documents', () => ({ handleRevealDocument: boom, handleDocumentFile: boom }));
-    reveal = await import('@/app/api/documents/[id]/route');
+    vi.doMock('@/lib/api/documents', () => ({ handleEncryptedDocumentFile: boom }));
     file = await import('@/app/api/documents/[id]/file/route');
-    expect((await reveal.POST(req(), params)).status).toBe(500);
-    expect((await file.POST(req(), params)).status).toBe(500);
+    const failed = await file.GET(new Request('http://localhost'), params);
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'internal_error' });
+  });
+
+  it('has no reveal route, because details are decrypted in the browser', () => {
+    expect(fs.existsSync('app/api/documents/[id]/route.ts')).toBe(false);
   });
 });

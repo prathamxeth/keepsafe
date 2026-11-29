@@ -13,6 +13,7 @@ import { listForAnswers, type ExpiryRow } from './service';
 import type { SqlStore } from './store';
 import { DOC_TYPE_LABELS, type PersonalDocType } from './types';
 
+export { PASSPHRASE_HEADER, encodePassphraseHeader, readPassphraseHeader } from './passphraseHeader';
 
 interface DocumentIntent {
   /** Types named in the question. Empty with `all` set when it asks about documents in general. */

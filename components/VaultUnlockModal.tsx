@@ -4,15 +4,17 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Button, Glass, Input } from 'open-glass-ui';
 import { KeyRound, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { AUTO_LOCK_MS } from '@/lib/documents/types';
-import { createVaultEnvelope, isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
+import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
+import { unlockSafe } from './vaultSafe';
 
 type Setup = 'checking' | 'create' | 'unlock';
 
 /**
  * Passphrase prompt for the Personal Vault. On a vault with no documents it asks the person to
  * choose a passphrase and type it twice, because a mistyped first passphrase cannot be recovered.
- * The passphrase goes to the server only to be checked, and into memory only if it is accepted.
+ * The password never leaves the browser. It unwraps the stored key record here, and is kept in memory only if it opens
+ * the safe. The first setup stores that key record, so every later unlock reuses the same key.
  */
 export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -74,9 +76,18 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
     }
     setBusy(true);
     try {
-      const created = await createVaultEnvelope(passphrase, 'default', new Date().toISOString());
-      vaultSession.unlock(passphrase, { dek: created.dek });
-      setPassphrase(''); setConfirm('');
+      const result = await unlockSafe(passphrase);
+      if (result.status === 'wrong') {
+        setError("That Vault Password doesn't open this safe.");
+        return;
+      }
+      if (result.status === 'unrecoverable') {
+        setError('This safe has documents whose key was never saved, so they cannot be opened.');
+        return;
+      }
+      vaultSession.unlock(passphrase, { dek: result.dek });
+      setPassphrase('');
+      setConfirm('');
       onClose();
       return;
     } catch {

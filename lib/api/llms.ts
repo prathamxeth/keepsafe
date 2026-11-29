@@ -23,7 +23,8 @@ export const LLMS_TXT = `# KeepSafe
 - Private by construction: the Personal Vault (identity and policy documents) is encrypted with a
   passphrase-derived key. No endpoint, this file, the .ics feed or /api/ask ever returns a full ID
   number. They carry a document's type, its expiry date and at most a masked identifier (last four
-  characters). The ID number is returned only by the passphrase-protected reveal call below.
+  characters). The full ID number exists only inside the encrypted document, and only the browser that
+  holds the Vault Password can decrypt it.
 
 ## Pages
 

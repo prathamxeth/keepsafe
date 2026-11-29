@@ -1,7 +1,8 @@
 // Vault backup and restore on a real database. The local SQLite path and the Cloudflare D1 path run
 // the same code: the D1 case uses a better-sqlite3 shim that applies the real migrations/d1 files.
-// Covers round-trip fidelity, rejection of damaged or foreign files, idempotent restores, the passphrase
-// checks, and the rule that neither the Vault Password nor a Gemini API key reaches the file.
+// Covers round-trip fidelity, rejection of damaged or foreign files, idempotent restores, and the rule that no
+// request carries the Vault Password and that neither it nor a Gemini API key reaches the file. Password checks run in
+// the browser (test/unit/ui/vaultBackupControls.test.tsx and test/integration/vault-sessions.test.ts).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,7 @@ vi.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: async () => ({ 
 
 import { handleCreateEncryptedDocument } from '@/lib/api/documents';
 import { handleExportVaultBackup, handleImportVaultBackup } from '@/lib/api/vaultBackup';
-import { checkSafePassphrase, buildSafeBackup, restoreSafeBackup } from '@/lib/documents/backup';
+import { buildSafeBackup, restoreSafeBackup } from '@/lib/documents/backup';
 import { encodePassphraseHeader } from '@/lib/documents/passphraseHeader';
 import { type PublicVaultEnvelope } from '@/lib/documents/types';
 import { createDocument, readDocumentFile } from '@/lib/documents/service';
@@ -197,17 +198,15 @@ function freshTarget(): { db: Database; store: SqlStore } {
   return { db, store: localStore(db) };
 }
 
-function exportWith(store: SqlStore, passphrase: string | null = PASS): Promise<Response> {
-  const headers: Record<string, string> = passphrase === null ? {} : { 'x-vault-passphrase': encodePassphraseHeader(passphrase) };
-  return handleExportVaultBackup(new Request('http://localhost/api/vault/backup', { headers }), { store });
+function exportWith(store: SqlStore): Promise<Response> {
+  return handleExportVaultBackup(new Request('http://localhost/api/vault/backup'), { store });
 }
 
-function restoreInto(store: SqlStore, text: string, passphrase: string | null = PASS): Promise<Response> {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    ...(passphrase === null ? {} : { 'x-vault-passphrase': encodePassphraseHeader(passphrase) }),
-  };
-  return handleImportVaultBackup(new Request('http://localhost/api/vault/backup', { method: 'POST', headers, body: text }), { store });
+function restoreInto(store: SqlStore, text: string): Promise<Response> {
+  return handleImportVaultBackup(
+    new Request('http://localhost/api/vault/backup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: text }),
+    { store },
+  );
 }
 
 function counts(db: Database): Record<string, number> {
@@ -378,11 +377,13 @@ describe('export', () => {
     }
   });
 
-  it('refuses a missing or wrong Vault Password', async () => {
-    expect((await exportWith(source.store, null)).status).toBe(401);
-    const wrong = await exportWith(source.store, OTHER_PASS);
-    expect(wrong.status).toBe(401);
-    expect(await wrong.json()).toMatchObject({ error: 'wrong_passphrase' });
+  it('needs no Vault Password, and gives a client that sends one the same file', async () => {
+    const withHeader = await handleExportVaultBackup(
+      new Request('http://localhost/api/vault/backup', { headers: { 'x-vault-passphrase': encodePassphraseHeader(OTHER_PASS) } }),
+      { store: source.store },
+    );
+    expect(withHeader.status).toBe(200);
+    expect(comparable(JSON.parse(await withHeader.text()))).toEqual(comparable(JSON.parse(sourceText)));
   });
 
   it('refuses a safe whose documents have no stored key record, because the backup could not be opened later', async () => {
@@ -399,12 +400,12 @@ describe('export', () => {
     const db = freshDb();
     opened.push(db);
     addReceipt(db, 'only-receipt', { merchant: 'Solo Store' });
-    const response = await exportWith(localStore(db), OTHER_PASS);
+    const response = await exportWith(localStore(db));
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(JSON.parse(text)).toMatchObject({ documents: [], vault: { envelope: null } });
     const target = freshTarget();
-    const restored = await restoreInto(target.store, text, OTHER_PASS);
+    const restored = await restoreInto(target.store, text);
     expect(restored.status).toBe(200);
     expect(await restored.json()).toMatchObject({ status: 'restored', receipts: { added: 1 }, documents: { added: 0 } });
   });
@@ -522,26 +523,10 @@ describe('restore', () => {
     expect(counts(target.db)).toEqual({ documents: 0, receipts: 0, line_items: 0, alerts: 0, envelopes: 0 });
   });
 
-  it('refuses a backup made with a different Vault Password, and writes nothing', async () => {
+  it('refuses a backup whose key record belongs to a different safe', async () => {
     const target = freshTarget();
-    const response = await restoreInto(target.store, sourceText, OTHER_PASS);
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: 'backup_wrong_passphrase' });
-    expect(counts(target.db).documents).toBe(0);
-  });
-
-  it('refuses a Vault Password that does not open the safe it would restore into', async () => {
-    const target = freshTarget();
-    await addPassport(target.store, 'Z1111111');
-    const response = await restoreInto(target.store, sourceText, OTHER_PASS);
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: 'wrong_passphrase' });
-    expect(counts(target.db).documents).toBe(1);
-  });
-
-  it('refuses a backup from a different safe, even when both use the same Vault Password', async () => {
-    const target = freshTarget();
-    const other = await createVaultEnvelope(PASS, 'default', NOW);
+    // Every real safe gets its own random ID. The server compares IDs. The browser also checks the key itself.
+    const other = await createVaultEnvelope(PASS, 'another-safe-id', NOW);
     storeEnvelope(target.db, other.envelope);
     const response = await restoreInto(target.store, sourceText);
     expect(response.status).toBe(409);
@@ -561,26 +546,24 @@ describe('restore', () => {
     expect(counts(target.db).documents).toBe(0);
   });
 
-  it('answers cross-site requests, missing passwords and malformed files without touching the safe', async () => {
+  it('answers cross-site requests and malformed files without touching the safe', async () => {
     const cross = await handleExportVaultBackup(
-      new Request('http://localhost/api/vault/backup', {
-        headers: { 'x-vault-passphrase': encodePassphraseHeader(PASS), 'sec-fetch-site': 'cross-site' },
-      }),
+      new Request('http://localhost/api/vault/backup', { headers: { 'sec-fetch-site': 'cross-site' } }),
       { store: source.store },
     );
     expect(cross.status).toBe(403);
-    expect((await handleExportVaultBackup(new Request('http://localhost/api/vault/backup'), { store: source.store })).status).toBe(401);
 
     const target = freshTarget();
     expect((await restoreInto(target.store, '{"format":')).status).toBe(400);
-    expect((await restoreInto(target.store, sourceText, null)).status).toBe(401);
+    const crossRestore = await handleImportVaultBackup(
+      new Request('http://localhost/api/vault/backup', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' }, body: sourceText }),
+      { store: target.store },
+    );
+    expect(crossRestore.status).toBe(403);
     expect(counts(target.db).documents).toBe(0);
   });
 
-  it('checks a Vault Password against the safe the same way the export does', async () => {
-    expect(await checkSafePassphrase(source.store, PASS)).toBe('ok');
-    expect(await checkSafePassphrase(source.store, OTHER_PASS)).toBe('wrong');
-    expect(await checkSafePassphrase(source.store, 'short')).toBe('wrong');
+  it('builds and restores a backup directly, with no password anywhere in the call', async () => {
     const content = await buildSafeBackup(source.store, new Date(NOW));
     expect(content.created_at).toBe(NOW);
     const target = freshTarget();

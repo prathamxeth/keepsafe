@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Badge, Button, Glass, Input } from 'open-glass-ui';
 import { CalendarPlus, Download, Eye, EyeOff, FileKey, IdCard, KeyRound, Lock, LoaderCircle, ShieldCheck, TriangleAlert, Upload } from 'lucide-react';
-import { DOC_TYPE_LABELS, REVIEW_LABELS, type PersonalDocumentDetails, type PersonalDocumentSummary } from '@/lib/documents/types';
+import { DOC_TYPE_LABELS, REVIEW_LABELS, type PersonalDocumentDetails } from '@/lib/documents/types';
 import { validateDocumentFile, MAX_RAW_UPLOAD_BYTES } from '@/lib/documents/fileValidation';
 import { PdfUnlockError, createBrowserPdfUnlocker, isPasswordProtectedPdf } from '@/lib/documents/pdfUnlock';
 import { serializeSensitivePayload } from '@/lib/documents/domain';
@@ -17,6 +17,7 @@ import { badgeTone, countdownLabel, daysLeft, todayUtc } from './badgeState';
 import { formatDate } from './format';
 import { useVaultUnlocked } from './useVaultSession';
 import { VaultUnlockModal } from './VaultUnlockModal';
+import { DOCUMENT_AAD, downloadVaultDocument, listVaultDocuments, revealVaultDocument, type ListedDocument } from './vaultDocuments';
 
 const MAX_UPLOAD_BYTES = MAX_RAW_UPLOAD_BYTES;
 const PDF_UNLOCKER = createBrowserPdfUnlocker();
@@ -77,7 +78,7 @@ export function displayMaskedIdentifier(masked: string | null | undefined): stri
 export function PersonalVault() {
   const unlocked = useVaultUnlocked();
   const [modal, setModal] = useState(false);
-  const [docs, setDocs] = useState<PersonalDocumentSummary[] | null>(null);
+  const [docs, setDocs] = useState<ListedDocument[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [holderFilter, setHolderFilter] = useState('');
@@ -87,16 +88,11 @@ export function PersonalVault() {
     setLoading(true);
     setListError(null);
     try {
-      const res = await fetch('/api/documents', { cache: 'no-store' });
-      if (res.status === 401) {
-        vaultSession.lock();
-        return;
-      }
-      const body = (await res.json().catch(() => null)) as { documents?: PersonalDocumentSummary[] } | null;
-      if (!res.ok || !Array.isArray(body?.documents)) setListError('The documents could not be loaded.');
-      else setDocs(body.documents);
+      // The list needs no password. The browser decrypts what it opens, with the key it unwrapped at unlock.
+      const { documents } = await listVaultDocuments();
+      setDocs(documents);
     } catch {
-      setListError('Could not reach the vault. Is KeepSafe still running?');
+      setListError('The documents could not be loaded. Is KeepSafe still running?');
     } finally {
       setLoading(false);
     }
@@ -263,7 +259,7 @@ export function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
       const expires = String(data.get('expires_on') ?? '').trim() || null;
       const reminders = String(data.get('reminder_days') ?? '90,30,7').split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x));
       const plaintext = serializeSensitivePayload({ version: 1, identifier: null, identifierValid: null, dateOfBirth: null, address: null, notes: null, originalFilename: null, mrz: null, bytes: toBase64(bytes) });
-      const encrypted = await encryptPayload(dek, plaintext, new TextEncoder().encode(JSON.stringify({ vaultId: 'default', purpose: 'document' })));
+      const encrypted = await encryptPayload(dek, plaintext, DOCUMENT_AAD);
       plaintext.fill(0);
       const country = String(data.get('country_code') ?? 'IN');
       // Only encrypted bytes and allow-listed metadata leave this component. The PDF password and
@@ -398,7 +394,7 @@ function ExpiryBadge({ expiresOn }: { expiresOn: string }) {
   );
 }
 
-export function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
+export function DocumentCard({ doc }: { doc: ListedDocument }) {
   const unlocked = useVaultUnlocked();
   const [details, setDetails] = useState<PersonalDocumentDetails | null>(null);
   const [busy, setBusy] = useState<'reveal' | 'download' | null>(null);
@@ -411,12 +407,9 @@ export function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
     if (!unlocked) setDetails(null);
   }, [unlocked]);
 
-  async function post(path: string): Promise<Response | null> {
-    const passphrase = vaultSession.getPassphrase();
-    if (passphrase === null) return null;
-    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passphrase }) });
-    if (res.status === 401) vaultSession.lock();
-    return res;
+  /** The keys this browser holds. They exist only while the safe is unlocked, and never leave the page. */
+  function keys() {
+    return { passphrase: vaultSession.getPassphrase(), dek: vaultSession.getDek() };
   }
 
   async function reveal(): Promise<void> {
@@ -424,12 +417,10 @@ export function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
     setBusy('reveal');
     setError(null);
     try {
-      const res = await post(`/api/documents/${doc.id}`);
-      const body = (await res?.json().catch(() => null)) as { details?: PersonalDocumentDetails } | null;
-      if (res?.ok && body?.details) setDetails(body.details);
-      else if (res !== null && res.status !== 401) setError('The details could not be opened.');
+      setDetails(await revealVaultDocument(doc, keys()));
+      vaultSession.touch();
     } catch {
-      setError('Could not reach the vault.');
+      setError('The details could not be opened.');
     } finally {
       setBusy(null);
     }
@@ -439,17 +430,16 @@ export function DocumentCard({ doc }: { doc: PersonalDocumentSummary }) {
     setBusy('download');
     setError(null);
     try {
-      const res = await post(`/api/documents/${doc.id}/file`);
-      if (res?.ok) {
-        const url = URL.createObjectURL(await res.blob());
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = details?.filename ?? `${DOC_TYPE_LABELS[doc.doc_type]}-${doc.id}`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      } else if (res !== null && res.status !== 401) setError('The file could not be opened.');
+      const file = await downloadVaultDocument(doc, keys());
+      const url = URL.createObjectURL(new Blob([file.bytes as unknown as BlobPart], { type: file.mime }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file.fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      vaultSession.touch();
     } catch {
-      setError('Could not reach the vault.');
+      setError('The file could not be opened.');
     } finally {
       setBusy(null);
     }
