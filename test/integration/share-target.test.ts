@@ -28,6 +28,25 @@ describe('share target helpers', () => {
   });
 });
 
+describe('POST /api/ingest/share-target request size', () => {
+  it('413 body_too_large when several files that are each under 10 MB add up past 25 MiB, and nothing is stored', async () => {
+    const db = freshDb();
+    try {
+      const form = new FormData();
+      for (const n of [1, 2, 3]) {
+        const bytes = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(9 * 1024 * 1024, 0x20)]);
+        form.append('files', new File([bytes as BlobPart], `part-${n}.pdf`, { type: 'application/pdf' }));
+      }
+      const res = await handleShareTarget(request(form, { accept: 'application/json' }), { db });
+      expect(res.status).toBe(413);
+      expect(await res.json()).toEqual({ error: 'body_too_large' });
+      expect((db.prepare('SELECT COUNT(*) AS n FROM receipts').get() as { n: number }).n).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('POST /api/ingest/share-target', () => {
   it('rejects a cross-site browser request before it can process a share', async () => {
     const db = freshDb();

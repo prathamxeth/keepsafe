@@ -5,16 +5,22 @@
 
 /** Environment variable that turns on access control for the whole app. */
 export const TOKEN_ENV = 'PAPERTRAIL_SHARE_TOKEN';
+/**
+ * Explicit opt-out of the fail-closed rule. A production build or a Cloudflare Worker refuses every
+ * request while no valid token is set, unless this is exactly `true`. Only set it for a desktop
+ * install that listens on 127.0.0.1.
+ */
+export const ALLOW_UNAUTHENTICATED_ENV = 'PAPERTRAIL_ALLOW_UNAUTHENTICATED';
 /** Shortest accepted token. */
 export const MIN_TOKEN_LENGTH = 16;
 /** Header that Apple Shortcuts, curl and the CLI can send instead of `Authorization: Bearer`. */
 export const TOKEN_HEADER = 'x-papertrail-token';
-/** Query parameter a browser uses once. The middleware swaps it for the session cookie. */
+/** Query parameter a browser uses once, on a page GET only. The middleware swaps it for the session cookie. */
 export const TOKEN_QUERY_PARAM = 'token';
 /** HttpOnly cookie that keeps a browser signed in after it presented the token. */
 export const SESSION_COOKIE = 'papertrail_session';
-/** 400 days: the longest lifetime Chromium allows a cookie. */
-export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
+/** 30 days. A browser signs in again with the token after this, or sooner through POST /api/auth/logout. */
+export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 export type TokenSetting =
   | { mode: 'off' }

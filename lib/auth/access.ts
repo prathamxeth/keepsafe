@@ -1,6 +1,7 @@
 // Whole-app request authorization for middleware.ts. This code is Edge-safe: it uses no Node APIs.
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  ALLOW_UNAUTHENTICATED_ENV,
   SESSION_COOKIE,
   SESSION_MAX_AGE_SECONDS,
   TOKEN_ENV,
@@ -35,8 +36,31 @@ export function isApiPath(pathname: string): boolean {
   return pathname === '/api' || pathname.startsWith('/api/');
 }
 
+type Env = Record<string, string | undefined>;
+
+/**
+ * True for a deployment that must never run open: a Cloudflare Worker, or any production build
+ * (`next start`, the desktop LaunchAgent). `next dev` and the test runner are not guarded.
+ */
+export function isGuardedRuntime(
+  // Static `process.env.NODE_ENV` is inlined by the Next build, so the Edge bundle sees the real value.
+  env: Env = { NODE_ENV: process.env.NODE_ENV, PAPERTRAIL_RUNTIME: process.env.PAPERTRAIL_RUNTIME },
+): boolean {
+  return env.PAPERTRAIL_RUNTIME === 'cloudflare' || env.NODE_ENV === 'production';
+}
+
+/** The explicit, exact-match opt-out for a desktop install that listens on 127.0.0.1 only. */
+export function allowsUnauthenticated(env: Env = process.env): boolean {
+  return env[ALLOW_UNAUTHENTICATED_ENV] === 'true';
+}
+
 type CredentialSource = 'query' | 'authorization' | 'header' | 'cookie';
 type Credential = { source: CredentialSource; value: string };
+
+/** Only a page GET or HEAD may carry the one-time `?token=` magic link. Everything else must not. */
+function acceptsQueryToken(request: NextRequest): boolean {
+  return !isApiPath(request.nextUrl.pathname) && (request.method === 'GET' || request.method === 'HEAD');
+}
 
 /** Explicit credentials take precedence over the cookie, so an invalid supplied token never falls back to a session. */
 function presentedCredential(request: NextRequest): Credential | null {
@@ -56,8 +80,13 @@ function presentedCredential(request: NextRequest): Credential | null {
   return cookie === undefined ? null : { source: 'cookie', value: cookie };
 }
 
-function isHttps(request: NextRequest): boolean {
-  if (request.nextUrl.protocol === 'https:') return true;
+/** Works for a NextRequest and for the plain Request a route handler receives. */
+export function isHttps(request: Request): boolean {
+  try {
+    if (new URL(request.url).protocol === 'https:') return true;
+  } catch {
+    // An unparsable URL is treated as plain HTTP.
+  }
   // A TLS-terminating proxy normally sends the original scheme first. A forged value can only
   // make the cookie stricter over HTTP; it cannot authenticate a request.
   return request.headers.get('x-forwarded-proto')?.split(',', 1)[0].trim().toLowerCase() === 'https';
@@ -76,6 +105,24 @@ function setSessionCookie(response: NextResponse, value: string, request: NextRe
   return response;
 }
 
+/**
+ * Expires the session cookie in the browser. The attributes match setSessionCookie, because a
+ * browser only replaces a cookie whose name, domain and path are the same.
+ */
+export function clearSessionCookie(response: NextResponse, request: Request): NextResponse {
+  response.cookies.set({
+    name: SESSION_COOKIE,
+    value: '',
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+    expires: new Date(0),
+    secure: isHttps(request),
+  });
+  return response;
+}
+
 function cleanRedirectLocation(request: NextRequest): string {
   const url = request.nextUrl.clone();
   url.searchParams.delete(TOKEN_QUERY_PARAM);
@@ -88,10 +135,10 @@ function htmlEscape(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 }
 
-function unauthorizedResponse(request: NextRequest): NextResponse {
+function unauthorizedResponse(request: NextRequest, message?: string): NextResponse {
   const headers = { 'Cache-Control': 'no-store', 'WWW-Authenticate': 'Bearer realm="KeepSafe"' };
   if (isApiPath(request.nextUrl.pathname)) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers });
+    return NextResponse.json(message === undefined ? { error: 'unauthorized' } : { error: 'unauthorized', message }, { status: 401, headers });
   }
 
   const action = htmlEscape(request.nextUrl.pathname);
@@ -119,43 +166,59 @@ const SIGN_IN_CSS =
   'button{margin-top:12px;width:100%;height:36px;border:0;border-radius:10px;background:#3B74B4;color:#fff;font:inherit;font-weight:700;cursor:pointer}' +
   'button:hover{background:#255387}';
 
-function invalidConfigurationResponse(request: NextRequest): NextResponse {
+/** A configuration that cannot protect the app. Every request is refused, never waved through. */
+function misconfiguredResponse(request: NextRequest, error: 'auth_configuration_error' | 'auth_not_configured', status: number, detail: string): NextResponse {
   const headers = { 'Cache-Control': 'no-store' };
   if (isApiPath(request.nextUrl.pathname)) {
-    return NextResponse.json({ error: 'auth_configuration_error' }, { status: 500, headers });
+    return NextResponse.json({ error }, { status, headers });
   }
-  return new NextResponse('<!doctype html><title>KeepSafe configuration error</title><p>KeepSafe access-token configuration is invalid.</p>', {
-    status: 500,
+  return new NextResponse(`<!doctype html><title>KeepSafe configuration error</title><p>${htmlEscape(detail)}</p>`, {
+    status,
     headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
   });
 }
 
 /**
- * Applies optional token access control. If no token is configured, all requests continue as
- * before. If a query token authenticates a page GET or HEAD, redirect without it so the token is
- * not left in the address bar; APIs and non-GET requests continue directly for integrations.
+ * Applies whole-app token access control.
+ *
+ * - No token set: requests continue only in an unguarded runtime (`next dev`, tests) or when
+ *   PAPERTRAIL_ALLOW_UNAUTHENTICATED=true. A Worker or a production build answers 503 instead.
+ * - A token that is set but too short is a misconfiguration in every runtime and is always refused.
+ * - APIs take the token from the Authorization or X-PaperTrail-Token header, or the session cookie.
+ *   `?token=` is refused there, so the secret never lands in a URL, an access log or a Referer.
+ * - A page GET or HEAD with a valid `?token=` sets the session cookie and redirects (302) to the
+ *   same URL without the token.
  */
 export async function authorizeRequest(request: NextRequest): Promise<NextResponse> {
   const pathname = request.nextUrl.pathname;
   if (isPublicPath(pathname)) return NextResponse.next();
 
+  const guarded = isGuardedRuntime();
   const setting = parseTokenSetting(process.env[TOKEN_ENV]);
-  if (setting.mode === 'off') return NextResponse.next();
-  if (setting.mode === 'invalid') return invalidConfigurationResponse(request);
+  if (setting.mode === 'invalid') {
+    return misconfiguredResponse(request, 'auth_configuration_error', guarded ? 503 : 500, 'KeepSafe access-token configuration is invalid.');
+  }
+  if (setting.mode === 'off') {
+    if (guarded && !allowsUnauthenticated()) {
+      return misconfiguredResponse(request, 'auth_not_configured', 503, 'KeepSafe has no access token configured, so it refuses all requests.');
+    }
+    return NextResponse.next();
+  }
 
   const credential = presentedCredential(request);
   if (credential === null) return unauthorizedResponse(request);
+
+  if (credential.source === 'query' && !acceptsQueryToken(request)) {
+    return unauthorizedResponse(request, 'Send the token in the Authorization or X-PaperTrail-Token header, not in the URL.');
+  }
 
   const expected = credential.source === 'cookie' ? await sessionValue(setting.token) : setting.token;
   if (!(await constantTimeEqual(credential.value, expected))) return unauthorizedResponse(request);
 
   if (credential.source !== 'query') return NextResponse.next();
 
+  // Use the constructor rather than NextResponse.redirect(nextUrl). The adapter serializes this
+  // same-request absolute URL as a relative Location for the browser.
   const cookie = await sessionValue(setting.token);
-  if (!isApiPath(pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
-    // Use the constructor rather than NextResponse.redirect(nextUrl), so this stays a 303. The
-    // adapter serializes this same-request absolute URL as a relative Location for the browser.
-    return setSessionCookie(new NextResponse(null, { status: 303, headers: { Location: cleanRedirectLocation(request), 'Cache-Control': 'no-store' } }), cookie, request);
-  }
-  return setSessionCookie(NextResponse.next(), cookie, request);
+  return setSessionCookie(new NextResponse(null, { status: 302, headers: { Location: cleanRedirectLocation(request), 'Cache-Control': 'no-store' } }), cookie, request);
 }

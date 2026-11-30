@@ -2,7 +2,8 @@
 // route file may only export POST, runtime and similar config names.
 import type { Database } from 'better-sqlite3';
 import { getDb } from '@/lib/db/connection';
-import { MAX_INGEST_BYTES } from '@/lib/config';
+import { MAX_REQUEST_BYTES } from '@/lib/config';
+import { readFormDataWithLimit } from '@/lib/api/bodyLimit';
 import { rejectCrossOrigin } from '@/lib/api/origin';
 import { detectType } from '@/lib/extraction/detectType';
 import { ingestFile, type IngestResult } from '@/lib/ingest/ingestFile';
@@ -30,16 +31,10 @@ export async function handleUpload(request: Request, db?: Database): Promise<Res
     return json({ error: 'invalid_request' }, 400);
   }
 
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch (error) {
-    const length = Number(request.headers.get('content-length'));
-    if (Number.isFinite(length) && length > MAX_INGEST_BYTES) {
-      return json({ error: 'body_too_large' }, 413);
-    }
-    return json({ error: 'invalid_request' }, 400);
-  }
+  // The whole request is capped before any file is buffered, so many valid files cannot add up.
+  const read = await readFormDataWithLimit(request, MAX_REQUEST_BYTES);
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request' }, 400);
+  const form = read.form;
 
   const values = form.getAll('files');
   const files = values.filter((value): value is File => value instanceof File);

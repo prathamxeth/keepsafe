@@ -1,6 +1,8 @@
 // Worker-safe API helpers for upload, email and the Web Share Target. The local routes retain
 // lib/api/*; route files select these helpers only when PAPERTRAIL_RUNTIME=cloudflare.
 import { z } from 'zod';
+import { MAX_INGEST_BYTES, MAX_REQUEST_BYTES } from '@/lib/config';
+import { decodedSizeUpperBound, jsonBodyLimit, readFormDataWithLimit, readJsonWithLimit, utf8ByteLength } from '@/lib/api/bodyLimit';
 import { rejectCrossOrigin } from '@/lib/api/origin';
 import { detectType } from '@/lib/extraction/detectType';
 import { cloudIngestFile, type CloudIngestResult } from './ingest';
@@ -17,7 +19,10 @@ function statusFor(results: CloudIngestResult[]): number {
 export async function handleCloudUpload(request: Request): Promise<Response> {
   const cross = rejectCrossOrigin(request); if (cross) return cross;
   if (!/^multipart\/form-data\s*;/i.test(request.headers.get('content-type') ?? '')) return json({ error: 'invalid_request' }, 400);
-  let form: FormData; try { form = await request.formData(); } catch { return json({ error: 'invalid_request' }, 400); }
+  // The whole request is capped before any file is buffered, so many valid files cannot add up.
+  const read = await readFormDataWithLimit(request, MAX_REQUEST_BYTES);
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request' }, 400);
+  const form = read.form;
   const files = form.getAll('files').filter((value): value is File => value instanceof File);
   if (files.length === 0) return json({ error: 'invalid_request' }, 400);
   const results: CloudIngestResult[] = [];
@@ -39,10 +44,13 @@ function reject(filename: string, reason: string): CloudIngestResult { return { 
 
 export async function handleCloudEmail(request: Request): Promise<Response> {
   const cross = rejectCrossOrigin(request); if (cross) return cross;
-  let raw: unknown; try { raw = await request.json(); } catch { return json({ error: 'invalid_request', issues: [{ message: 'invalid JSON' }] }, 400); }
-  const parsed = CloudEmailSchema.safeParse(raw);
+  const read = await readJsonWithLimit(request, jsonBodyLimit(MAX_REQUEST_BYTES));
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request', issues: [{ message: 'invalid JSON' }] }, 400);
+  const parsed = CloudEmailSchema.safeParse(read.value);
   if (!parsed.success || (parsed.success && parsed.data.body === '' && parsed.data.attachments.length === 0)) return json({ error: 'invalid_request', issues: parsed.success ? [{ path: ['body'], message: 'body or attachments is required' }] : parsed.error.issues }, 400);
   const input = parsed.data; const sourceMeta = { email: { from: input.from, subject: input.subject, ...(input.receivedAt ? { receivedAt: input.receivedAt } : {}) } };
+  // One ceiling for the body and every attachment together, checked before anything is decoded.
+  if (utf8ByteLength(input.body) + input.attachments.reduce((sum, a) => sum + decodedSizeUpperBound(a.contentBase64), 0) > MAX_REQUEST_BYTES) return json({ error: 'body_too_large' }, 413);
   const results: CloudIngestResult[] = [];
   if (input.body !== '') {
     const bytes = new TextEncoder().encode(input.body);
@@ -51,6 +59,8 @@ export async function handleCloudEmail(request: Request): Promise<Response> {
   for (const attachment of input.attachments) {
     const declared = attachment.contentType.split(';', 1)[0].trim().toLowerCase();
     if (!['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'].includes(declared)) { results.push(reject(attachment.filename, 'unsupported_type')); continue; }
+    // Reject an oversized attachment before decoding it, as the local handler does.
+    if (decodedSizeUpperBound(attachment.contentBase64) > MAX_INGEST_BYTES + 3) { results.push(reject(attachment.filename, 'file_too_large')); continue; }
     const bytes = base64(attachment.contentBase64);
     if (bytes === null) { results.push(reject(attachment.filename, 'invalid_base64')); continue; }
     if (!acceptedFiles.has(detectType(bytes))) { results.push(reject(attachment.filename, 'unsupported_type')); continue; }
@@ -73,7 +83,9 @@ function outcome(results: CloudIngestResult[]): string { for (const status of ['
 export async function handleCloudShareTarget(request: Request): Promise<Response> {
   const cross = rejectCrossOrigin(request); if (cross) return cross;
   if (!/^multipart\/form-data\s*;/i.test(request.headers.get('content-type') ?? '')) return json({ error: 'invalid_request' }, 400);
-  let form: FormData; try { form = await request.formData(); } catch { return json({ error: 'invalid_request' }, 400); }
+  const read = await readFormDataWithLimit(request, MAX_REQUEST_BYTES);
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request' }, 400);
+  const form = read.form;
   const results: CloudIngestResult[] = []; const sourceMeta = { share: { from: 'os_share_sheet' } };
   for (const value of form.getAll('files')) {
     if (!(value instanceof File)) continue;

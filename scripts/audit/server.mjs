@@ -56,6 +56,9 @@ export async function startIsolatedServer({ projectDir = REPO_ROOT } = {}) {
     OCR_CACHE_DIR: path.join(root, 'ocr-cache'),
     // Empty, not unset, so a token in .env.local does not apply: Next never overrides a set value.
     PAPERTRAIL_SHARE_TOKEN: '',
+    // A production server refuses requests with no token. This one listens on 127.0.0.1 only and
+    // holds throwaway data, so it opts out explicitly.
+    PAPERTRAIL_ALLOW_UNAUTHENTICATED: 'true',
     // Likewise empty, so a Gemini key in .env.local never makes an audit call Google. Chat then answers
     // from the vault, which keeps every audited answer deterministic and the audit offline.
     GEMINI_API_KEY: '',

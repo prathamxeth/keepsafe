@@ -392,3 +392,76 @@ describe('injected database', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// One ceiling for the whole request (25 MiB), on top of the 10 MB per-file limit
+// ---------------------------------------------------------------------------
+describe('aggregate request size cap', () => {
+  const MIB = 1024 * 1024;
+  const filler = (size: number): Buffer => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(size, 0x20)]);
+  const receiptCount = (): number => (getDb().prepare('SELECT COUNT(*) AS n FROM receipts').get() as { n: number }).n;
+
+  it('413 body_too_large when several files that are each under 10 MB add up past 25 MiB, and nothing is stored', async () => {
+    const before = receiptCount();
+    const files = [1, 2, 3].map((n) => ({ name: `part-${n}.pdf`, bytes: filler(9 * MIB) }));
+    const res = await upload.POST(uploadRequest(files));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'body_too_large' });
+    expect(receiptCount()).toBe(before);
+  });
+
+  it('413 body_too_large for a declared Content-Length over the ceiling, without reading the body', async () => {
+    const res = await upload.POST(
+      new Request('http://localhost/api/ingest/upload', {
+        method: 'POST',
+        headers: { 'content-type': 'multipart/form-data; boundary=x', 'content-length': String(26 * MIB) },
+        body: 'tiny',
+      }),
+    );
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'body_too_large' });
+  });
+
+  it('keeps the per-file 10 MB rule for a single large file under the ceiling', async () => {
+    const res = await upload.POST(uploadRequest([{ name: 'big.pdf', bytes: filler(MAX) }]));
+    expect(res.status).toBe(413);
+    expect((await results(res))[0].reasons).toEqual(['file_too_large']);
+  });
+
+  it('400 invalid_request, not 413, for a malformed multipart body of normal size', async () => {
+    const res = await upload.POST(new Request('http://localhost/api/ingest/upload', { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=x' }, body: 'not multipart' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_request' });
+  });
+
+  it('email: 413 body_too_large when the JSON body is past the ceiling, and nothing is stored', async () => {
+    const before = receiptCount();
+    const attachments = [1, 2, 3].map((n) => ({ filename: `part-${n}.pdf`, contentType: 'application/pdf', contentBase64: filler(9 * MIB).toString('base64') }));
+    const res = await email.POST(emailRequest({ ...baseEmail, body: '', attachments }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'body_too_large' });
+    expect(receiptCount()).toBe(before);
+  });
+
+  it('email: counts the text body towards the same ceiling, before any attachment is decoded', async () => {
+    const before = receiptCount();
+    // 3 x 8,500,002 bytes of attachments plus a 1 MB body is over 25 MiB, but the JSON is still
+    // smaller than the stream limit, so this is caught by the aggregate check after parsing.
+    const piece = Buffer.alloc(8_500_002, 0x20).toString('base64');
+    const attachments = [1, 2, 3].map((n) => ({ filename: `part-${n}.pdf`, contentType: 'application/pdf', contentBase64: piece }));
+    const res = await email.POST(emailRequest({ ...baseEmail, body: 'a'.repeat(1_000_000), attachments }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'body_too_large' });
+    expect(receiptCount()).toBe(before);
+  });
+
+  it('email: still takes a normal receipt, and still gives a single 10 MB+ attachment its own file_too_large result', async () => {
+    const ok = await email.POST(emailRequest({ ...baseEmail, body: body(9101) }));
+    expect(ok.status).toBe(201);
+    const big = await email.POST(
+      emailRequest({ ...baseEmail, body: '', attachments: [{ filename: 'big.pdf', contentType: 'application/pdf', contentBase64: filler(MAX).toString('base64') }] }),
+    );
+    expect(big.status).toBe(413);
+    expect((await results(big))[0].reasons).toEqual(['file_too_large']);
+  });
+});

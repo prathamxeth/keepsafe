@@ -36,6 +36,9 @@ export const DB_PATH: string = readPath('PAPERTRAIL_DB_PATH', './data/papertrail
 /** Largest accepted document, in bytes (10 MB). */
 export const MAX_INGEST_BYTES: number = 10 * 1024 * 1024;
 
+/** Most document bytes one ingest request may carry in total, across every file and attachment (25 MiB). */
+export const MAX_REQUEST_BYTES: number = 25 * 1024 * 1024;
+
 /** Extraction confidence (0 to 100) below which the next fallback tier runs. */
 export const CONFIDENCE_THRESHOLD: number = readInteger('CONFIDENCE_THRESHOLD', 80, 0, 100);
 

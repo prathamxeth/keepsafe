@@ -1,7 +1,7 @@
 // Logic of the /api/documents routes. It lives here because a Next.js route file may only export
 // GET, POST and similar names. `store` and `readText` are injectable for tests.
 //
-// Passphrase transport: a multipart field (upload), a JSON body (unlock, reveal, download), or the
+// Passphrase transport: a multipart field (upload), a JSON body (reveal, download), or the
 // `X-Vault-Passphrase` header as base64 (list). It is never put in a URL, never logged, and never
 // echoed back. Every response is `Cache-Control: no-store`.
 import { z } from 'zod';
@@ -12,7 +12,6 @@ import { readEncryptedBlob, sha256Hex } from '../documents/blob';
 import { readStoredEnvelope } from '../documents/envelope';
 import { readDocumentText } from '../documents/readText';
 import {
-  checkVaultPassphrase,
   createDocument,
   isVaultInitialized,
   listDocumentEnvelopes,
@@ -26,6 +25,7 @@ import { validateReminderDays } from '../documents/types';
 import { parseDateOnly } from '../deadlines';
 import { PERSONAL_DOC_TYPES, type PersonalDocType } from '../extract/personalDoc';
 import { MAX_INGEST_BYTES } from '../config';
+import { JSON_ENVELOPE_ALLOWANCE_BYTES, readJsonWithLimit } from './bodyLimit';
 import { rejectCrossOrigin } from './origin';
 
 export interface DocumentDeps {
@@ -60,18 +60,6 @@ export async function handleVaultStatus(deps: DocumentDeps = {}): Promise<Respon
     if (envelope !== null) return json({ initialized: true, envelope }, 200);
   } catch { /* A pre-Wave-3 database has no envelope table; report its safe empty state. */ }
   return json({ initialized: await isVaultInitialized(store) }, 200);
-}
-
-/** POST /api/documents/unlock {passphrase}: 200 when it opens the vault, or the vault is still empty. */
-export async function handleUnlock(request: Request, deps: DocumentDeps = {}): Promise<Response> {
-  const cross = rejectCrossOrigin(request);
-  if (cross !== null) return cross;
-  const passphrase = await passphraseFromJson(request);
-  if (passphrase === null) return invalid();
-  const check = await checkVaultPassphrase(await storeOf(deps), passphrase);
-  if (check === 'invalid') return badPassphrase();
-  if (check === 'wrong') return wrong();
-  return json({ status: 'unlocked', initialized: check === 'ok' }, 200);
 }
 
 /**
@@ -130,10 +118,17 @@ const REJECT_STATUS: Readonly<Record<string, number>> = {
   unsupported_type: 415,
 };
 
+/**
+ * Longest `encrypted_payload` string accepted, in base64 characters. It is a coarse ceiling that
+ * rejects a huge string before decodeBase64() allocates memory for it. The exact limit
+ * (MAX_ENCRYPTED_PAYLOAD_BYTES) is still checked on the decoded bytes below.
+ */
+const MAX_ENCRYPTED_PAYLOAD_BASE64_CHARS = 15_000_000;
+
 const EncryptedDocumentBody = z.strictObject({
   vault_id: z.string().min(1).max(128), country_code: z.string().regex(/^[A-Z]{2}$/),
   doc_type: z.string().min(1).max(64), holder_profile: z.string().min(1).max(108), holder_name: z.string().max(200).nullable(),
-  title: z.string().min(1).max(200).optional(), identifier_masked: z.string().max(40), encrypted_payload: z.string(), iv: z.string(),
+  title: z.string().min(1).max(200).optional(), identifier_masked: z.string().max(40), encrypted_payload: z.string().max(MAX_ENCRYPTED_PAYLOAD_BASE64_CHARS), iv: z.string(),
   mime_type: z.enum(['application/pdf', 'image/png', 'image/jpeg']), issued_on: z.string().nullable(), expires_on: z.string().nullable(),
   reminder_days: z.array(z.number().int().min(0).max(365)).max(8), needs_review: z.boolean(), review_reasons: z.array(z.string()).max(20),
 });
@@ -142,8 +137,10 @@ function decodeBase64(value: string): Uint8Array | null { try { if (!/^[A-Za-z0-
 /** JSON encrypted-payload contract used by the browser vault. It never accepts a passphrase or raw file. */
 export async function handleCreateEncryptedDocument(request: Request, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request); if (cross !== null) return cross;
-  let raw: unknown; try { raw = await request.json(); } catch { return invalid(); }
-  const parsed = EncryptedDocumentBody.safeParse(raw); if (!parsed.success) return invalid();
+  // Cut the stream off first: zod's .max() only runs after the whole body is parsed into memory.
+  const read = await readJsonWithLimit(request, MAX_ENCRYPTED_PAYLOAD_BASE64_CHARS + JSON_ENVELOPE_ALLOWANCE_BYTES);
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : invalid();
+  const parsed = EncryptedDocumentBody.safeParse(read.value); if (!parsed.success) return invalid();
   const body = parsed.data; if (!listCountryCodes().includes(body.country_code)) return invalid(); const holder = normalizeHolderProfile(body.holder_profile);
   if (holder === null || /\d{5}/.test(body.identifier_masked)) return invalid();
   const payload = decodeBase64(body.encrypted_payload); const iv = decodeBase64(body.iv);

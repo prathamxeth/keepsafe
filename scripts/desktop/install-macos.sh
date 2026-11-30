@@ -69,7 +69,9 @@ fi
 ln -sfn "$ROOT/inbox-drop" "$INBOX"
 
 # Keep the service environment explicit because launchd does not load shell startup files.
-ENVIRONMENT_XML="    <key>PATH</key><string>$(xml "$NODE_DIR"):/usr/bin:/bin:/usr/sbin:/sbin</string>"
+# HOSTNAME=127.0.0.1 ensures Next.js binds strictly to loopback, not 0.0.0.0.
+ENVIRONMENT_XML="    <key>PATH</key><string>$(xml "$NODE_DIR"):/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>HOSTNAME</key><string>127.0.0.1</string>"
 if [ -n "$GEMINI_API_KEY_VALUE" ]; then
   ENVIRONMENT_XML="$ENVIRONMENT_XML
     <key>GEMINI_API_KEY</key><string>$(xml "$GEMINI_API_KEY_VALUE")</string>"
@@ -77,8 +79,15 @@ fi
 if [ -n "$PAPERTRAIL_SHARE_TOKEN_VALUE" ]; then
   ENVIRONMENT_XML="$ENVIRONMENT_XML
     <key>PAPERTRAIL_SHARE_TOKEN</key><string>$(xml "$PAPERTRAIL_SHARE_TOKEN_VALUE")</string>"
+else
+  # A production server refuses every request while no access token is set. This agent listens on
+  # 127.0.0.1 only (see ProgramArguments), so it opts out explicitly instead of staying locked.
+  ENVIRONMENT_XML="$ENVIRONMENT_XML
+    <key>PAPERTRAIL_ALLOW_UNAUTHENTICATED</key><string>true</string>"
 fi
 
+# ProgramArguments passes "-H 127.0.0.1 -p 3000" through `npm run start`, so the server accepts
+# connections from this Mac only. Other devices on the network cannot reach it.
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -91,6 +100,11 @@ cat > "$PLIST" <<PLIST
     <string>$(xml "$NPM_BIN")</string>
     <string>run</string>
     <string>start</string>
+    <string>--</string>
+    <string>-H</string>
+    <string>127.0.0.1</string>
+    <string>-p</string>
+    <string>3000</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -239,6 +253,9 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 # Refreshes the Services menu so the Quick Action appears without logging out.
 /System/Library/CoreServices/pbs -flush 2>/dev/null || true
 
-echo "PaperTrail is running at http://localhost:3000 (LaunchAgent com.papertrail.agent)."
+echo "PaperTrail is running at http://127.0.0.1:3000, this Mac only (LaunchAgent com.papertrail.agent)."
+if [ -z "$PAPERTRAIL_SHARE_TOKEN_VALUE" ]; then
+  echo "No PAPERTRAIL_SHARE_TOKEN is set, so the agent runs without an access token (PAPERTRAIL_ALLOW_UNAUTHENTICATED=true)."
+fi
 echo "Drop receipts in: $INBOX"
 echo "Finder: right-click a PDF or image > Quick Actions > Send to PaperTrail"

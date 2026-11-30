@@ -3,7 +3,8 @@
 import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import { getDb } from '@/lib/db/connection';
-import { MAX_INGEST_BYTES } from '@/lib/config';
+import { MAX_INGEST_BYTES, MAX_REQUEST_BYTES } from '@/lib/config';
+import { decodedSizeUpperBound, jsonBodyLimit, readJsonWithLimit, utf8ByteLength } from '@/lib/api/bodyLimit';
 import { rejectCrossOrigin } from '@/lib/api/origin';
 import { detectType } from '@/lib/extraction/detectType';
 import { parseReceipt } from '@/lib/extraction/parsers';
@@ -48,10 +49,6 @@ const BASE64_CHARS_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 function isValidBase64(value: string): boolean {
   return value.length % 4 === 0 && BASE64_CHARS_RE.test(value);
 }
-/** Upper bound of the decoded size, from the encoded length alone. */
-function decodedSizeUpperBound(value: string): number {
-  return Math.floor(value.length / 4) * 3;
-}
 function decodeBase64(value: string): Buffer | null {
   return isValidBase64(value) ? Buffer.from(value, 'base64') : null;
 }
@@ -76,13 +73,15 @@ async function hasReceiptData(body: string, bodyFormat: 'text' | 'html'): Promis
 }
 
 async function parseRequest(request: Request): Promise<{ ok: true; value: EmailRequest } | { ok: false; response: Response }> {
-  let raw: unknown;
-  try {
-    raw = await request.json();
-  } catch {
-    return { ok: false, response: json({ error: 'invalid_request', issues: [{ message: 'invalid JSON' }] }, 400) };
+  // The stream is cut off once it passes the cap, so an oversized JSON body is never fully buffered.
+  const read = await readJsonWithLimit(request, jsonBodyLimit(MAX_REQUEST_BYTES));
+  if (!read.ok) {
+    return {
+      ok: false,
+      response: read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request', issues: [{ message: 'invalid JSON' }] }, 400),
+    };
   }
-  const parsed = EmailSchema.safeParse(raw);
+  const parsed = EmailSchema.safeParse(read.value);
   if (!parsed.success) {
     return {
       ok: false,
@@ -107,6 +106,9 @@ export async function handleEmail(request: Request, db?: Database): Promise<Resp
   if (!parsed.ok) return parsed.response;
   const database = db ?? getDb();
   const input = parsed.value;
+  // One ceiling for the body and every attachment together, checked before anything is decoded.
+  const requested = utf8ByteLength(input.body) + input.attachments.reduce((sum, a) => sum + decodedSizeUpperBound(a.contentBase64), 0);
+  if (requested > MAX_REQUEST_BYTES) return json({ error: 'body_too_large' }, 413);
   const sourceMeta = {
     email: { from: input.from, subject: input.subject, ...(input.receivedAt === undefined ? {} : { receivedAt: input.receivedAt }) },
   };

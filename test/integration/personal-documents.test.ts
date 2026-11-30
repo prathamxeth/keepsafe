@@ -20,7 +20,6 @@ import {
   handleDocumentFile,
   handleListDocuments,
   handleRevealDocument,
-  handleUnlock,
   handleVaultStatus,
   safeDownloadName,
 } from '@/lib/api/documents';
@@ -243,21 +242,15 @@ describe('Aadhaar', () => {
 });
 
 describe('unlock, list, reveal, download', () => {
-  it('reports whether a passphrase exists, and unlocks with it', async () => {
+  it('reports whether a passphrase exists, and offers no server-side password check', async () => {
     expect(await (await handleVaultStatus(deps())).json()).toEqual({ initialized: false });
-    const empty = await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: PASS }), deps());
-    expect(await empty.json()).toEqual({ status: 'unlocked', initialized: false });
     await upload();
     expect(await (await handleVaultStatus(deps())).json()).toEqual({ initialized: true });
-    const ok = await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: PASS }), deps());
-    expect(await ok.json()).toEqual({ status: 'unlocked', initialized: true });
-    const bad = await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: 'not the passphrase' }), deps());
-    expect(bad.status).toBe(401);
-    expect(await bad.json()).toEqual({ error: 'wrong_passphrase' });
-    expect((await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: 'short' }), deps())).status).toBe(400);
-    expect((await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { nope: 1 }), deps())).status).toBe(400);
-    expect((await handleUnlock(new Request('http://localhost/api/documents/unlock', { method: 'POST', body: 'x' }), deps())).status).toBe(400);
-    expect((await handleUnlock(jsonPost('http://localhost/api/documents/unlock', { passphrase: PASS }, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }), deps())).status).toBe(403);
+    // The password is checked in the browser. There is no POST handler to brute-force.
+    const route = await import('@/app/api/documents/unlock/route');
+    expect(Object.keys(route).sort()).toEqual(['GET', 'runtime']);
+    const documents = await import('@/lib/api/documents');
+    expect('handleUnlock' in documents).toBe(false);
   });
 
   it('lists documents without any password, and the list never carries an ID number or a key', async () => {

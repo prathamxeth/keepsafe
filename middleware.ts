@@ -1,7 +1,10 @@
 import type { NextRequest } from 'next/server';
 import { authorizeRequest } from './lib/auth/access';
 
-/** Optional whole-app PaperTrail token authentication. */
+/**
+ * Whole-app PaperTrail token authentication. Optional in `next dev`, fail-closed in production and
+ * on Cloudflare unless PAPERTRAIL_ALLOW_UNAUTHENTICATED=true (see lib/auth/access.ts).
+ */
 export function middleware(request: NextRequest) {
   return authorizeRequest(request);
 }

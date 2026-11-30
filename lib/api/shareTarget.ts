@@ -8,8 +8,9 @@
 // receipt. A client that asks for JSON (the CLI, a Shortcut that wants the result) gets the same
 // `{ results }` body as the upload route.
 import type { Database } from 'better-sqlite3';
-import { MAX_INGEST_BYTES } from '../config';
+import { MAX_REQUEST_BYTES } from '../config';
 import { getDb } from '../db/connection';
+import { readFormDataWithLimit } from './bodyLimit';
 import { rejectCrossOrigin } from './origin';
 import { detectType } from '../extraction/detectType';
 import { ingestFile, type IngestResult } from '../ingest/ingestFile';
@@ -72,14 +73,10 @@ export async function handleShareTarget(request: Request, deps: ShareTargetDeps 
   const contentType = request.headers.get('content-type') ?? '';
   if (!/^multipart\/form-data\s*;/i.test(contentType)) return json({ error: 'invalid_request' }, 400);
 
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    const length = Number(request.headers.get('content-length'));
-    if (Number.isFinite(length) && length > MAX_INGEST_BYTES) return json({ error: 'body_too_large' }, 413);
-    return json({ error: 'invalid_request' }, 400);
-  }
+  // The whole request is capped before any file is buffered, so many valid files cannot add up.
+  const read = await readFormDataWithLimit(request, MAX_REQUEST_BYTES);
+  if (!read.ok) return read.reason === 'too_large' ? json({ error: 'body_too_large' }, 413) : json({ error: 'invalid_request' }, 400);
+  const form = read.form;
 
   const db = deps.db ?? getDb();
   const results: IngestResult[] = [];
