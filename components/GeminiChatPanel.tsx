@@ -106,7 +106,22 @@ async function askChat(history: ChatMessage[]): Promise<ChatResult> {
     }
     if (res.status === 400) return { ok: false, message: `Ask a question of 1 to ${MAX_QUESTION_LENGTH} characters.` };
     return { ok: false, message: 'Something went wrong while answering.' };
-  } catch {
+  } catch (err) {
+    // Handle structured ApiError from apiFetch wrapper
+    if (err && typeof err === 'object' && 'code' in err) {
+      const apiErr = err as { code: string; message: string; retryable: boolean };
+      if (apiErr.code === 'network_error') {
+        return { ok: false, message: 'Could not reach the vault. Check your internet connection.' };
+      }
+      if (apiErr.code === 'rate_limited') {
+        return { ok: false, message: 'Too many requests. Please wait a moment and try again.' };
+      }
+      if (apiErr.code === 'server_error') {
+        return { ok: false, message: 'The server is temporarily unavailable. Please try again.' };
+      }
+      // For session_expired, the VaultSessionProvider shows the re-auth prompt
+      return { ok: false, message: apiErr.message };
+    }
     return { ok: false, message: 'Could not reach the vault. Is KeepSafe still running?' };
   }
 }

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Database } from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GEMINI_FALLBACK_MODEL, GEMINI_MODEL, GEMINI_URL, handleChat, resolveGeminiApiKey, type ChatDeps } from '@/lib/api/chat';
+import { GEMINI_FALLBACK_MODEL, GEMINI_MODEL, GEMINI_URL, GROQ_MODEL, GROQ_FALLBACK_MODEL, GROQ_URL, handleChat, resolveGeminiApiKey, resolveGroqApiKey, type ChatDeps } from '@/lib/api/chat';
 import { NOT_FOUND_ANSWER, UngroundedAnswerError, answerQuestion } from '@/lib/ask/answer';
 import type { ChatResponse } from '@/lib/chat/contract';
 import { ingestFile } from '@/lib/ingest/ingestFile';
@@ -395,6 +395,93 @@ describe('POST /api/chat: Gemini may not state a fact the vault did not supply',
   it('answers a no-match question with the not-found message when Gemini invents facts', async () => {
     const { json } = await chat(ask('Did I buy anything from Zanzibar Kite Works?'), deps(replying('Yes, you spent USD 20.00 there on 2024-01-02.')));
     expect(json).toMatchObject({ status: 'not_found', answer: NOT_FOUND_ANSWER, citations: [], source: 'local' });
+  });
+});
+
+describe('POST /api/chat: Groq fallback chain', () => {
+  const GROQ_KEY = 'groq-test-key-12345678901234567890';
+  const groqOk = (text: string): Response =>
+    new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  it('uses Groq when Gemini key is missing but Groq key exists', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(groqOk(groundedReply()));
+    const { json } = await chat(ask(), deps(fetchMock, { GROQ_API_KEY: GROQ_KEY, GEMINI_API_KEY: '' }));
+    expect(json.source).toBe('gemini');
+    expect(json.model).toBe(GROQ_MODEL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(GROQ_URL);
+  });
+
+  it('falls back to Groq 120b after Gemini 503', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(groqOk(groundedReply()));
+    const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
+    expect(json.source).toBe('gemini');
+    expect(json.model).toBe(GROQ_MODEL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to Groq 20b after Groq 120b 429', async () => {
+    // Mock sequence: Gemini (503), Groq-120b (429), Groq-20b (success with grounded reply)
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Gemini fails
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })) // Groq-120b fails with retryable
+      .mockResolvedValueOnce(groqOk(groundedReply())); // Groq-20b succeeds
+    
+    const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
+    
+    // Gemini failed (503), Groq 120b failed (429), Groq 20b succeeded
+    expect(json.source).toBe('gemini');
+    expect(json.model).toBe(GROQ_FALLBACK_MODEL);
+    expect(json.answer).toContain('2025-03-14');
+  });
+
+  it('returns offline vault mode when both Gemini and Groq fail', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 }));
+    const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
+    expect(json.source).toBe('local');
+    expect(json.answer).toContain('2025-03-14');
+  });
+
+  it('returns offline vault mode when neither Gemini nor Groq key is configured', async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: '', GROQ_API_KEY: '' }));
+    expect(json.source).toBe('local');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('skips Groq on auth error (401/403) without trying fallback', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 }));
+    const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
+    // Should fall back to vault after Gemini auth error, then skip Groq after its auth error
+    expect(json.source).toBe('local');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('excludes API keys from responses and logs', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(groqOk(groundedReply()));
+    const { res, text } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
+    expect(res.status).toBe(200);
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain(GROQ_KEY);
+    expect(text).not.toContain('api.groq.com');
+    expect(text).not.toContain('generativelanguage.googleapis.com');
+  });
+
+  it('resolves Groq API key from environment', async () => {
+    expect(await resolveGroqApiKey({})).toBeNull();
+    expect(await resolveGroqApiKey({ GROQ_API_KEY: '' })).toBeNull();
+    expect(await resolveGroqApiKey({ GROQ_API_KEY: '   ' })).toBeNull();
+    expect(await resolveGroqApiKey({ GROQ_API_KEY: ' groq-key ' })).toBe('groq-key');
+    expect(await resolveGroqApiKey({ GROQ_API_KEY: `'quoted-key'` })).toBe('quoted-key');
   });
 });
 

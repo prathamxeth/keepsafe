@@ -23,8 +23,8 @@ export const GROQ_MODEL = 'openai/gpt-oss-120b';
 export const GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
 export const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS = [GROQ_MODEL, GROQ_FALLBACK_MODEL] as const;
-export const GEMINI_TIMEOUT_MS = 10_000;
-export const GROQ_TIMEOUT_MS = 10_000;
+export const GEMINI_TIMEOUT_MS = 15_000;
+export const GROQ_TIMEOUT_MS = 12_000;
 /** Keep free-tier Groq requests bounded while retaining the newest vault facts. */
 export const GROQ_MAX_CONTEXT_CHARS = 1_200;
 const GROQ_MAX_HISTORY_MESSAGES = 6;
@@ -156,7 +156,8 @@ interface GeminiReply {
   candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> }; finishReason?: unknown }>;
 }
 
-const RETRYABLE_GEMINI_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_GEMINI_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const NON_RETRYABLE_STATUS = new Set([400, 401, 403, 404]);
 
 interface GeminiAttempt {
   text: string | null;
@@ -183,10 +184,23 @@ async function askGeminiModel(input: { key: string; model: string; contents: Gem
     });
     if (!response.ok) {
       const retryable = RETRYABLE_GEMINI_STATUS.has(response.status);
+      const nonRetryable = NON_RETRYABLE_STATUS.has(response.status);
+      if (nonRetryable) {
+        console.warn(`[chat] Gemini ${input.model} returned non-retryable HTTP ${response.status}; skipping fallback`);
+        return { text: null, retryable: false };
+      }
       console.warn(`[chat] Gemini ${input.model} answered HTTP ${response.status}${retryable ? '; trying the fallback model' : '; answering from the vault instead'}`);
       return { text: null, retryable };
     }
-    const candidate = ((await response.json()) as GeminiReply).candidates?.[0];
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      console.warn(`[chat] Gemini ${input.model} returned invalid JSON`);
+      return { text: null, retryable: false };
+    }
+    const parsed = body as GeminiReply;
+    const candidate = parsed.candidates?.[0];
     if (candidate?.finishReason !== undefined && candidate.finishReason !== 'STOP') {
       console.warn(`[chat] Gemini ${input.model} stopped early (${String(candidate.finishReason)}); answering from the vault instead`);
       return { text: null, retryable: false };
@@ -196,10 +210,19 @@ async function askGeminiModel(input: { key: string; model: string; contents: Gem
       .map((part) => part.text as string)
       .join('')
       .trim();
-    return { text: text === '' || text.length > MAX_REPLY_CHARS ? null : text, retryable: false };
+    if (text === '') {
+      console.warn(`[chat] Gemini ${input.model} returned empty content`);
+      return { text: null, retryable: false };
+    }
+    if (text.length > MAX_REPLY_CHARS) {
+      console.warn(`[chat] Gemini ${input.model} reply too long (${text.length} chars), truncating to vault answer`);
+      return { text: null, retryable: false };
+    }
+    return { text, retryable: false };
   } catch (error) {
-    console.warn(`[chat] Gemini ${input.model} was unreachable (${error instanceof Error ? error.name : 'error'}); trying the fallback model`);
-    return { text: null, retryable: true };
+    const isAbort = error instanceof Error && error.name === 'AbortError';
+    console.warn(`[chat] Gemini ${input.model} ${isAbort ? 'timed out' : 'was unreachable'} (${error instanceof Error ? error.name : 'error'}); ${isAbort ? 'trying fallback' : 'answering from vault'}`);
+    return { text: null, retryable: isAbort };
   }
 }
 
@@ -253,16 +276,39 @@ async function askGroqModel(input: { key: string; model: string; messages: Array
       signal: AbortSignal.timeout(input.timeoutMs),
     });
     if (!response.ok) {
-      const retryable = RETRYABLE_GEMINI_STATUS.has(response.status); // Groq shares the same retryable set.
+      const retryable = RETRYABLE_GEMINI_STATUS.has(response.status);
+      const nonRetryable = NON_RETRYABLE_STATUS.has(response.status);
+      // For auth errors (401/403) or bad requests (400/404), don't retry other models - fail fast.
+      if (nonRetryable) {
+        console.warn(`[chat] Groq ${input.model} returned non-retryable HTTP ${response.status}; skipping fallback`);
+        return { text: null, retryable: false };
+      }
       console.warn(`[chat] Groq ${input.model} answered HTTP ${response.status}${retryable ? '; trying the fallback model' : '; answering from the vault instead'}`);
       return { text: null, retryable };
     }
-    const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const text = body.choices?.[0]?.message?.content?.trim() ?? null;
-    return { text: text === '' || (text !== null && text.length > MAX_REPLY_CHARS) ? null : text, retryable: false };
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      console.warn(`[chat] Groq ${input.model} returned invalid JSON`);
+      return { text: null, retryable: false };
+    }
+    const parsed = body as { choices?: Array<{ message?: { content?: string } }> };
+    const text = parsed.choices?.[0]?.message?.content?.trim() ?? null;
+    if (text === '') {
+      console.warn(`[chat] Groq ${input.model} returned empty content`);
+      return { text: null, retryable: false };
+    }
+    if (text !== null && text.length > MAX_REPLY_CHARS) {
+      console.warn(`[chat] Groq ${input.model} reply too long (${text.length} chars), truncating to vault answer`);
+      return { text: null, retryable: false };
+    }
+    return { text, retryable: false };
   } catch (error) {
-    console.warn(`[chat] Groq ${input.model} was unreachable (${error instanceof Error ? error.name : 'error'}); trying the fallback model`);
-    return { text: null, retryable: true };
+    //区分超时错误和其他网络错误
+    const isAbort = error instanceof Error && error.name === 'AbortError';
+    console.warn(`[chat] Groq ${input.model} ${isAbort ? 'timed out' : 'was unreachable'} (${error instanceof Error ? error.name : 'error'}); ${isAbort ? 'trying fallback' : 'answering from vault'}`);
+    return { text: null, retryable: isAbort };
   }
 }
 
