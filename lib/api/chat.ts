@@ -14,8 +14,11 @@ import { CHAT_MAX_CONTEXT_CHARS, CHAT_MAX_MESSAGE_CHARS, CHAT_MAX_MESSAGES, type
 import { getCloudflareEnv, getRuntime } from '../db/driver';
 import { answerFromVault, type AskDeps } from './ask';
 
-export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_MODELS = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL] as const;
 export const GEMINI_TIMEOUT_MS = 10_000;
 /** A longer reply is not a short chat answer, so the vault's own answer is used instead. */
 const MAX_REPLY_CHARS = 1500;
@@ -55,12 +58,20 @@ const json = (body: unknown, status: number): Response => Response.json(body, { 
  * (`.env.local`, or the host's variables). A Worker has it in process.env too and, failing that, as
  * a secret binding on the request context. A blank value counts as unset.
  */
+export function normalizeGeminiApiKey(value: string | undefined): string | null {
+  let normalized = value?.trim() ?? '';
+  while (normalized.length >= 2 && ((normalized.startsWith('"') && normalized.endsWith('"')) || (normalized.startsWith("'") && normalized.endsWith("'")))) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+  return normalized === '' ? null : normalized;
+}
+
 export async function resolveGeminiApiKey(env: Env = process.env): Promise<string | null> {
-  const direct = env.GEMINI_API_KEY?.trim();
-  if (direct) return direct;
+  const direct = normalizeGeminiApiKey(env.GEMINI_API_KEY);
+  if (direct !== null) return direct;
   if (getRuntime(env.PAPERTRAIL_RUNTIME) !== 'cloudflare') return null;
   try {
-    return (await getCloudflareEnv()).GEMINI_API_KEY?.trim() || null;
+    return normalizeGeminiApiKey((await getCloudflareEnv()).GEMINI_API_KEY);
   } catch {
     // No Worker context, for example `next dev` without Wrangler bindings: answer from the vault.
     return null;
@@ -81,9 +92,10 @@ const SYSTEM_INSTRUCTION = [
 
 const KEEP_SAFE_WELCOME = 'Welcome to KeepSafe! I can help you store receipts, track warranties and return deadlines, and instantly fetch encrypted personal IDs such as PAN, Aadhaar, and passports. Ask me about your vault or any general question to get started.';
 
+const WELCOME_QUESTION_RE = /^(h+i+|he+y+|hello+|yo|greetings|good\s+(morning|afternoon|evening))\b|who are you|what can you do|how are you|help\b/i;
+
 function isWelcomeQuestion(question: string): boolean {
-  const normalized = question.trim().toLowerCase().replace(/[!?.,]+$/g, '').trim();
-  return new Set(['hi', 'hello', 'hey', 'help', 'what can you do']).has(normalized);
+  return WELCOME_QUESTION_RE.test(question.trim());
 }
 
 /**
@@ -124,16 +136,19 @@ interface GeminiReply {
   candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> }; finishReason?: unknown }>;
 }
 
-/**
- * Gemini's text reply, or null for any failure: no network, timeout, a non-2xx status (429, 5xx, a
- * rejected key or model), a blocked or cut-off reply, or an unreadable body. Only the status or the
- * error's name is logged. An upstream error body is neither returned nor recorded.
- */
-async function askGemini(input: { key: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<string | null> {
+const RETRYABLE_GEMINI_STATUS = new Set([429, 500, 502, 503, 504]);
+
+interface GeminiAttempt {
+  text: string | null;
+  retryable: boolean;
+}
+
+async function askGeminiModel(input: { key: string; model: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<GeminiAttempt> {
+  const url = `${GEMINI_ENDPOINT}/${input.model}:generateContent?key=${encodeURIComponent(input.key)}`;
   try {
-    const response = await input.fetchImpl(GEMINI_URL, {
+    const response = await input.fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.key },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: input.contents,
@@ -143,29 +158,39 @@ async function askGemini(input: { key: string; contents: GeminiContent[]; fetchI
           thinkingConfig: { thinkingBudget: 0 },
         },
       }),
-      // The key travels in a header, which a redirect would forward to another host.
       redirect: 'error',
       signal: AbortSignal.timeout(input.timeoutMs),
     });
     if (!response.ok) {
-      console.warn(`[chat] Gemini answered HTTP ${response.status}; answering from the vault instead`);
-      return null;
+      const retryable = RETRYABLE_GEMINI_STATUS.has(response.status);
+      console.warn(`[chat] Gemini ${input.model} answered HTTP ${response.status}${retryable ? '; trying the fallback model' : '; answering from the vault instead'}`);
+      return { text: null, retryable };
     }
     const candidate = ((await response.json()) as GeminiReply).candidates?.[0];
     if (candidate?.finishReason !== undefined && candidate.finishReason !== 'STOP') {
-      console.warn(`[chat] Gemini stopped early (${String(candidate.finishReason)}); answering from the vault instead`);
-      return null;
+      console.warn(`[chat] Gemini ${input.model} stopped early (${String(candidate.finishReason)}); answering from the vault instead`);
+      return { text: null, retryable: false };
     }
     const text = (candidate?.content?.parts ?? [])
       .filter((part) => part.thought !== true && typeof part.text === 'string')
       .map((part) => part.text as string)
       .join('')
       .trim();
-    return text === '' || text.length > MAX_REPLY_CHARS ? null : text;
+    return { text: text === '' || text.length > MAX_REPLY_CHARS ? null : text, retryable: false };
   } catch (error) {
-    console.warn(`[chat] Gemini was unreachable (${error instanceof Error ? error.name : 'error'}); answering from the vault instead`);
-    return null;
+    console.warn(`[chat] Gemini ${input.model} was unreachable (${error instanceof Error ? error.name : 'error'}); trying the fallback model`);
+    return { text: null, retryable: true };
   }
+}
+
+/** Tries the primary Gemini model, then the fallback for retryable upstream failures. */
+async function askGemini(input: { key: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<string | null> {
+  for (const model of GEMINI_MODELS) {
+    const attempt = await askGeminiModel({ ...input, model });
+    if (attempt.text !== null) return attempt.text;
+    if (!attempt.retryable || model === GEMINI_MODELS[GEMINI_MODELS.length - 1]) return null;
+  }
+  return null;
 }
 
 /** 200 with the answer, a source of 'gemini' or 'local', and the vault's own receipt citations. */
@@ -198,6 +223,7 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
     throw e;
   }
 
+  const vaultAnswer = local;
   if (isWelcomeQuestion(question)) {
     local = { ...local, status: 'answered', answer: KEEP_SAFE_WELCOME, citations: [] };
   }
@@ -215,7 +241,7 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
 
   const text = await askGemini({
     key,
-    contents: toGeminiContents(messages.slice(0, -1), latestTurn(question, local, vaultContext)),
+    contents: toGeminiContents(messages.slice(0, -1), latestTurn(question, vaultAnswer, vaultContext)),
     fetchImpl: deps.fetch ?? fetch,
     timeoutMs: deps.geminiTimeoutMs ?? GEMINI_TIMEOUT_MS,
   });

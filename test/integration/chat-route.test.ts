@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Database } from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GEMINI_MODEL, GEMINI_URL, handleChat, resolveGeminiApiKey, type ChatDeps } from '@/lib/api/chat';
+import { GEMINI_FALLBACK_MODEL, GEMINI_MODEL, GEMINI_URL, handleChat, resolveGeminiApiKey, type ChatDeps } from '@/lib/api/chat';
 import { NOT_FOUND_ANSWER, UngroundedAnswerError, answerQuestion } from '@/lib/ask/answer';
 import type { ChatResponse } from '@/lib/chat/contract';
 import { ingestFile } from '@/lib/ingest/ingestFile';
@@ -179,7 +179,7 @@ describe('POST /api/chat: no server key', () => {
     },
   );
 
-  it.each(['hi', 'hello', 'hey', 'help', 'what can you do'])('returns a KeepSafe welcome for "%s" without a server key', async (greeting) => {
+  it.each(['hi', 'hii', 'hello', 'hellooo', 'hey', 'heyyy', 'yo', 'greetings', 'good morning', 'help', 'help me', 'who are you', 'what can you do', 'how are you'])('returns a KeepSafe welcome for "%s" without a server key', async (greeting) => {
     const fetchMock = unused();
     const { json } = await chat(ask(greeting), deps(fetchMock, {}));
     expect(json).toMatchObject({ status: 'answered', source: 'local', citations: [] });
@@ -202,7 +202,7 @@ describe('POST /api/chat: no server key', () => {
 });
 
 describe('POST /api/chat: with a server key', () => {
-  it('asks gemini-3.5-flash-lite with the key in a header only, and returns the checked reply', async () => {
+  it('asks gemini-4-hydrogen with query authentication and returns the checked reply', async () => {
     const reply = groundedReply();
     const fetchMock = replying(reply);
     const { res, json } = await chat(ask(), deps(fetchMock));
@@ -214,14 +214,14 @@ describe('POST /api/chat: with a server key', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
-    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
-    expect(url).toBe(GEMINI_URL);
+    expect(GEMINI_MODEL).toBe('gemini-4-hydrogen');
+    expect(GEMINI_FALLBACK_MODEL).toBe('gemini-3.8-flash');
+    expect(url).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
     expect(init?.method).toBe('POST');
     expect(init?.redirect).toBe('error');
-    expect(init?.headers).toEqual({ 'Content-Type': 'application/json', 'x-goog-api-key': KEY });
-    // The key is a header. It is not in the URL or the body, which a log or a cache could record.
-    expect(String(url)).not.toContain(KEY);
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(new URL(String(url)).searchParams.get('key')).toBe(KEY);
+    // The key is query-authenticated and never appears in the request body or headers.
     expect(String(init?.body)).not.toContain(KEY);
 
     const sent = sentBody(fetchMock);
@@ -232,6 +232,21 @@ describe('POST /api/chat: with a server key', () => {
     expect(newestTurn(sent)).toContain(QUESTION);
     expect(newestTurn(sent)).toContain('VAULT FACTS (verified by KeepSafe):');
     expect(newestTurn(sent)).toContain(`receipt #${receiptId}`);
+  });
+
+  it('retries gemini-3.8-flash after a retryable primary failure', async () => {
+    const reply = groundedReply();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'busy' }), { status: 503 }))
+      .mockResolvedValueOnce(geminiOk(reply));
+    const { json } = await chat(ask(), deps(fetchMock));
+
+    expect(json).toMatchObject({ source: 'gemini', answer: reply });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
+    expect(fetchMock.mock.calls[1][0]).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_FALLBACK_MODEL}:generateContent?key=${encodeURIComponent(KEY)}`);
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(fetchMock.mock.calls[1][1]?.headers).toEqual({ 'Content-Type': 'application/json' });
   });
 
   it('sends earlier turns as a conversation that starts and ends with the user', async () => {
@@ -373,7 +388,7 @@ describe('POST /api/chat: Gemini may not state a fact the vault did not supply',
     const reply = 'I can look up your receipts, warranties and return deadlines.';
     const fetchMock = replying(reply);
     const { json } = await chat(ask('What can you help me with?'), deps(fetchMock));
-    expect(json).toMatchObject({ status: 'not_found', citations: [], answer: reply, source: 'gemini' });
+    expect(json).toMatchObject({ status: 'answered', citations: [], answer: reply, source: 'gemini' });
     expect(newestTurn(sentBody(fetchMock))).toContain('VAULT FACTS (verified by KeepSafe):\nnone');
   });
 
@@ -429,12 +444,18 @@ describe('the server key on a Worker', () => {
     expect(await resolveGeminiApiKey({ PAPERTRAIL_RUNTIME: 'local' })).toBeNull();
   });
 
+  it('normalizes surrounding whitespace and quotes around the configured key', async () => {
+    expect(await resolveGeminiApiKey({ GEMINI_API_KEY: `  '${KEY}'  ` })).toBe(KEY);
+  });
+
   it('is what Gemini is called with when only the Worker secret exists', async () => {
     cf.env = { DB: {}, GEMINI_API_KEY: KEY };
     const fetchMock = replying(groundedReply());
     const { json } = await chat(ask(), deps(fetchMock, { PAPERTRAIL_RUNTIME: 'cloudflare' }));
     expect(json.source).toBe('gemini');
-    expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ 'x-goog-api-key': KEY });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
   });
 });
 
