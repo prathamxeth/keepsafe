@@ -52,6 +52,7 @@ env_value() {
 }
 
 GEMINI_API_KEY_VALUE=$(env_value GEMINI_API_KEY 2>/dev/null || true)
+GROQ_API_KEY_VALUE=$(env_value GROQ_API_KEY 2>/dev/null || true)
 PAPERTRAIL_SHARE_TOKEN_VALUE=$(env_value PAPERTRAIL_SHARE_TOKEN 2>/dev/null || true)
 
 if [ "$NO_LOAD" != "1" ] && [ ! -f "$ROOT/.next/BUILD_ID" ]; then
@@ -75,6 +76,10 @@ ENVIRONMENT_XML="    <key>PATH</key><string>$(xml "$NODE_DIR"):/usr/bin:/bin:/us
 if [ -n "$GEMINI_API_KEY_VALUE" ]; then
   ENVIRONMENT_XML="$ENVIRONMENT_XML
     <key>GEMINI_API_KEY</key><string>$(xml "$GEMINI_API_KEY_VALUE")</string>"
+fi
+if [ -n "$GROQ_API_KEY_VALUE" ]; then
+  ENVIRONMENT_XML="$ENVIRONMENT_XML
+    <key>GROQ_API_KEY</key><string>$(xml "$GROQ_API_KEY_VALUE")</string>"
 fi
 if [ -n "$PAPERTRAIL_SHARE_TOKEN_VALUE" ]; then
   ENVIRONMENT_XML="$ENVIRONMENT_XML

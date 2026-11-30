@@ -19,7 +19,17 @@ export const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GEMINI_MODELS = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL] as const;
+export const GROQ_MODEL = 'openai/gpt-oss-120b';
+export const GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
+export const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = [GROQ_MODEL, GROQ_FALLBACK_MODEL] as const;
 export const GEMINI_TIMEOUT_MS = 10_000;
+export const GROQ_TIMEOUT_MS = 10_000;
+/** Keep free-tier Groq requests bounded while retaining the newest vault facts. */
+export const GROQ_MAX_CONTEXT_CHARS = 1_200;
+const GROQ_MAX_HISTORY_MESSAGES = 6;
+const GROQ_MAX_HISTORY_MESSAGE_CHARS = 600;
+const GROQ_MAX_INPUT_CHARS = 9_000;
 /** A longer reply is not a short chat answer, so the vault's own answer is used instead. */
 const MAX_REPLY_CHARS = 1500;
 /** The most of a request body that is read. The schema limits every field too; this stops a huge body first. */
@@ -49,6 +59,8 @@ export interface ChatDeps extends Omit<AskDeps, 'phraser'> {
   fetch?: typeof fetch;
   /** How long to wait for Gemini, in milliseconds. For tests. */
   geminiTimeoutMs?: number;
+  /** How long to wait for Groq, in milliseconds. For tests. */
+  groqTimeoutMs?: number;
 }
 
 const json = (body: unknown, status: number): Response => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -64,6 +76,14 @@ export function normalizeGeminiApiKey(value: string | undefined): string | null 
     normalized = normalized.slice(1, -1).trim();
   }
   return normalized === '' ? null : normalized;
+}
+
+export function normalizeGroqApiKey(value: string | undefined): string | null {
+  return normalizeGeminiApiKey(value);
+}
+
+export async function resolveGroqApiKey(env: Env = process.env): Promise<string | null> {
+  return normalizeGroqApiKey(env.GROQ_API_KEY);
 }
 
 export async function resolveGeminiApiKey(env: Env = process.env): Promise<string | null> {
@@ -198,6 +218,69 @@ async function askGemini(input: { key: string; contents: GeminiContent[]; fetchI
   return null;
 }
 
+/** Builds a Groq messages array from history and the current turn, bounded by free-tier TPM limits. */
+function toGroqMessages(history: ChatMessage[], newest: string, vaultFacts: string, vaultContext: string | undefined): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [{ role: 'system', content: SYSTEM_INSTRUCTION }];
+  // Append vault context and facts to the newest user message, keeping within input limits.
+  const boundedFacts = vaultFacts.length > GROQ_MAX_CONTEXT_CHARS ? vaultFacts.slice(0, GROQ_MAX_CONTEXT_CHARS) + '…' : vaultFacts;
+  const contextPart = vaultContext ? `\n\nAPP CONTEXT (unverified): ${vaultContext}` : '';
+  // Earlier turns: truncate each to stay within token budget.
+  for (const msg of history.slice(-GROQ_MAX_HISTORY_MESSAGES)) {
+    const truncated = msg.content.length > GROQ_MAX_HISTORY_MESSAGE_CHARS ? msg.content.slice(0, GROQ_MAX_HISTORY_MESSAGE_CHARS) + '…' : msg.content;
+    messages.push({ role: msg.role === 'user' ? 'user' : 'assistant', content: truncated });
+  }
+  // The newest question carries all verified vault facts.
+  messages.push({ role: 'user', content: `${newest}\n\nVAULT FACTS (verified by KeepSafe):\n${boundedFacts}${contextPart}` });
+  return messages;
+}
+
+interface GroqAttempt {
+  text: string | null;
+  retryable: boolean;
+}
+
+async function askGroqModel(input: { key: string; model: string; messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; fetchImpl: typeof fetch; timeoutMs: number }): Promise<GroqAttempt> {
+  try {
+    const response = await input.fetchImpl(GROQ_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.key}` },
+      body: JSON.stringify({
+        model: input.model,
+        messages: input.messages,
+        temperature: 0.2,
+        max_completion_tokens: 1024,
+      }),
+      signal: AbortSignal.timeout(input.timeoutMs),
+    });
+    if (!response.ok) {
+      const retryable = RETRYABLE_GEMINI_STATUS.has(response.status); // Groq shares the same retryable set.
+      console.warn(`[chat] Groq ${input.model} answered HTTP ${response.status}${retryable ? '; trying the fallback model' : '; answering from the vault instead'}`);
+      return { text: null, retryable };
+    }
+    const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const text = body.choices?.[0]?.message?.content?.trim() ?? null;
+    return { text: text === '' || (text !== null && text.length > MAX_REPLY_CHARS) ? null : text, retryable: false };
+  } catch (error) {
+    console.warn(`[chat] Groq ${input.model} was unreachable (${error instanceof Error ? error.name : 'error'}); trying the fallback model`);
+    return { text: null, retryable: true };
+  }
+}
+
+interface GroqAnswer {
+  text: string;
+  model: string;
+}
+
+/** Tries the primary Groq model, then the fallback for retryable upstream failures. */
+async function askGroq(input: { key: string; messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; fetchImpl: typeof fetch; timeoutMs: number }): Promise<GroqAnswer | null> {
+  for (const model of GROQ_MODELS) {
+    const attempt = await askGroqModel({ ...input, model });
+    if (attempt.text !== null) return { text: attempt.text, model };
+    if (!attempt.retryable || model === GROQ_MODELS[GROQ_MODELS.length - 1]) return null;
+  }
+  return null;
+}
+
 /** 200 with the answer, a source of 'gemini' or 'local', and the vault's own receipt citations. */
 export async function handleChat(request: Request, deps: ChatDeps = {}): Promise<Response> {
   if (request.headers.has('x-vault-passphrase') || request.headers.has('x-passphrase')) return json({ error: 'secret_transport_forbidden' }, 400);
@@ -242,7 +325,28 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
   if (local.documents !== undefined) return fromVault();
 
   const key = await resolveGeminiApiKey(deps.env);
-  if (key === null) return fromVault();
+  if (key === null) {
+    // No Gemini key: try Groq directly.
+    const groqKey = await resolveGroqApiKey(deps.env);
+    if (groqKey !== null) {
+      const groqAnswer = await askGroq({
+        key: groqKey,
+        messages: toGroqMessages(messages.slice(0, -1), question, vaultAnswer.status === 'answered' ? vaultAnswer.answer : 'none', vaultContext),
+        fetchImpl: deps.fetch ?? fetch,
+        timeoutMs: deps.groqTimeoutMs ?? GROQ_TIMEOUT_MS,
+      });
+      if (groqAnswer !== null) {
+        const checked = verifyAnswer(groqAnswer.text, local.citations);
+        if (!checked.ok) {
+          console.warn(`[chat] Groq's reply had ${checked.problems.length} fact(s) the vault did not supply; answering from the vault instead`);
+          return fromVault();
+        }
+        const body: ChatResponse = { ...local, answer: groqAnswer.text, phrasing: 'llm', source: 'gemini', model: groqAnswer.model };
+        return json(body, 200);
+      }
+    }
+    return fromVault();
+  }
 
   const answer = await askGemini({
     key,
@@ -250,7 +354,28 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
     fetchImpl: deps.fetch ?? fetch,
     timeoutMs: deps.geminiTimeoutMs ?? GEMINI_TIMEOUT_MS,
   });
-  if (answer === null) return fromVault();
+  if (answer === null) {
+    // Gemini failed: try Groq as a second chance.
+    const groqKey = await resolveGroqApiKey(deps.env);
+    if (groqKey !== null) {
+      const groqAnswer = await askGroq({
+        key: groqKey,
+        messages: toGroqMessages(messages.slice(0, -1), question, vaultAnswer.status === 'answered' ? vaultAnswer.answer : 'none', vaultContext),
+        fetchImpl: deps.fetch ?? fetch,
+        timeoutMs: deps.groqTimeoutMs ?? GROQ_TIMEOUT_MS,
+      });
+      if (groqAnswer !== null) {
+        const checked = verifyAnswer(groqAnswer.text, local.citations);
+        if (!checked.ok) {
+          console.warn(`[chat] Groq's reply had ${checked.problems.length} fact(s) the vault did not supply; answering from the vault instead`);
+          return fromVault();
+        }
+        const body: ChatResponse = { ...local, answer: groqAnswer.text, phrasing: 'llm', source: 'gemini', model: groqAnswer.model };
+        return json(body, 200);
+      }
+    }
+    return fromVault();
+  }
 
   // The reply may contain only amounts, dates and receipt numbers the vault itself cited.
   const checked = verifyAnswer(answer.text, local.citations);
