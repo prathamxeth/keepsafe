@@ -266,13 +266,17 @@ describe('unlock, list, reveal, download', () => {
     for (const secret of [PASSPORT_NO, DOB, ADDRESS, PASS, 'stored_path', 'sha256', 'passphrase']) expect(text, secret).not.toContain(secret);
   });
 
-  it('answers the same list whether or not a password header arrives, and never reads it', async () => {
+  it('rejects a passphrase header on the list endpoint, never reads it; allows a plain list', async () => {
     await upload();
     const plain = await (await handleListDocuments(listRequest(), deps())).text();
-    expect(await (await handleListDocuments(listRequest(PASS), deps())).text()).toBe(plain);
-    expect(await (await handleListDocuments(listRequest('not the passphrase'), deps())).text()).toBe(plain);
+    // A client that mistakenly sends the passphrase in a header gets 400, not the list.
+    expect((await handleListDocuments(listRequest(PASS), deps())).status).toBe(400);
+    expect((await handleListDocuments(listRequest('not the passphrase'), deps())).status).toBe(400);
+    // Cross-origin and invalid holder still work as before.
     expect((await handleListDocuments(new Request('http://localhost/api/documents', { headers: { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' } }), deps())).status).toBe(403);
     expect((await handleListDocuments(new Request('http://localhost/api/documents?holder=Stranger'), deps())).status).toBe(400);
+    // A plain request still returns the list.
+    expect(await (await handleListDocuments(listRequest(), deps())).text()).toBe(plain);
   });
 
   it('lists nothing, and says so, for a vault with no documents', async () => {

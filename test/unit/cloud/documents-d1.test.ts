@@ -103,7 +103,7 @@ describe('Personal Vault on D1', () => {
     expect((await handleRevealDocument(post('http://localhost/api/documents/1', 'not the passphrase'), '1')).status).toBe(401);
     const file = await handleDocumentFile(post('http://localhost/api/documents/1/file'), '1');
     expect(Buffer.from(await file.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
-    const list = await handleListDocuments(new Request('http://localhost/api/documents', { headers: { 'x-vault-passphrase': encodePassphraseHeader(PASS) } }));
+    const list = await handleListDocuments(new Request('http://localhost/api/documents'));
     expect(((await list.json()) as any).documents).toHaveLength(1);
     sqlite.prepare('DELETE FROM vault_blobs').run();
     expect(((await (await handleDocumentFile(post('http://localhost/api/documents/1/file'), '1')).json()) as any).error).toBe('file_missing');

@@ -1,9 +1,14 @@
 import { isCloudflareRuntime } from '@/lib/db/driver';
+import { checkRateLimit } from '@/lib/security/rateLimit';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    // Apply rate limiting
+    const rateLimited = checkRateLimit(request, '/api/ingest/share-target');
+    if (rateLimited) return rateLimited;
+
     if (isCloudflareRuntime()) {
       const { handleCloudShareTarget } = await import('@/lib/cloud/api');
       return await handleCloudShareTarget(request);

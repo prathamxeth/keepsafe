@@ -377,13 +377,13 @@ describe('export', () => {
     }
   });
 
-  it('needs no Vault Password, and gives a client that sends one the same file', async () => {
+  it('rejects a request that carries a vault passphrase header (passphrase must never travel to this endpoint)', async () => {
     const withHeader = await handleExportVaultBackup(
       new Request('http://localhost/api/vault/backup', { headers: { 'x-vault-passphrase': encodePassphraseHeader(OTHER_PASS) } }),
       { store: source.store },
     );
-    expect(withHeader.status).toBe(200);
-    expect(comparable(JSON.parse(await withHeader.text()))).toEqual(comparable(JSON.parse(sourceText)));
+    expect(withHeader.status).toBe(400);
+    expect((await withHeader.json() as { error: string }).error).toBe('secret_transport_forbidden');
   });
 
   it('refuses a safe whose documents have no stored key record, because the backup could not be opened later', async () => {

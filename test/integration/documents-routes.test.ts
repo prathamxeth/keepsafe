@@ -43,12 +43,12 @@ describe('/api/documents/unlock', () => {
     vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: ok }));
     let route = await import('@/app/api/documents/unlock/route');
     expect(Object.keys(route).sort()).toEqual(['GET', 'runtime']);
-    expect((await route.GET()).status).toBe(200);
+    expect((await route.GET(new Request('http://localhost'))).status).toBe(200);
     vi.doUnmock('@/lib/api/documents');
     vi.resetModules();
     vi.doMock('@/lib/api/documents', () => ({ handleVaultStatus: boom }));
     route = await import('@/app/api/documents/unlock/route');
-    expect((await route.GET()).status).toBe(500);
+    expect((await route.GET(new Request('http://localhost'))).status).toBe(500);
   });
 });
 

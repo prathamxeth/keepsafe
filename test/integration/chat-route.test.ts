@@ -216,12 +216,13 @@ describe('POST /api/chat: with a server key', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(GEMINI_MODEL).toBe('gemini-4-hydrogen');
     expect(GEMINI_FALLBACK_MODEL).toBe('gemini-3.8-flash');
-    expect(url).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
+    // Key must be in the x-goog-api-key header, not in the URL query string (C1 fix).
+    expect(url).toBe(GEMINI_URL);
     expect(init?.method).toBe('POST');
     expect(init?.redirect).toBe('error');
-    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(new URL(String(url)).searchParams.get('key')).toBe(KEY);
-    // The key is query-authenticated and never appears in the request body or headers.
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json', 'x-goog-api-key': KEY });
+    expect(new URL(String(url)).searchParams.get('key')).toBeNull();
+    // The key must not appear anywhere in the request body.
     expect(String(init?.body)).not.toContain(KEY);
 
     const sent = sentBody(fetchMock);
@@ -243,10 +244,11 @@ describe('POST /api/chat: with a server key', () => {
 
     expect(json).toMatchObject({ source: 'gemini', answer: reply });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][0]).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
-    expect(fetchMock.mock.calls[1][0]).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_FALLBACK_MODEL}:generateContent?key=${encodeURIComponent(KEY)}`);
-    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(fetchMock.mock.calls[1][1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+    // Both model attempts use the header form of the key.
+    expect(fetchMock.mock.calls[0][0]).toBe(GEMINI_URL);
+    expect(fetchMock.mock.calls[1][0]).toBe(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_FALLBACK_MODEL}:generateContent`);
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ 'Content-Type': 'application/json', 'x-goog-api-key': KEY });
+    expect(fetchMock.mock.calls[1][1]?.headers).toEqual({ 'Content-Type': 'application/json', 'x-goog-api-key': KEY });
   });
 
   it('sends earlier turns as a conversation that starts and ends with the user', async () => {
@@ -416,25 +418,35 @@ describe('POST /api/chat: Groq fallback chain', () => {
   });
 
   it('falls back to Groq 120b after Gemini 503', async () => {
+    // Mock sequence needs to account for:
+    // 1. gemini-4-hydrogen -> 503
+    // 2. gemini-3.8-flash -> 503 (retryable)
+    // 3. Groq-120b -> success
     const fetchMock = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 }))
-      .mockResolvedValueOnce(groqOk(groundedReply()));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Call 1: gemini-4-hydrogen
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Call 2: gemini-3.8-flash
+      .mockResolvedValueOnce(groqOk(groundedReply())); // Call 3: Groq-120b succeeds
     const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
     expect(json.source).toBe('gemini');
     expect(json.model).toBe(GROQ_MODEL);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('falls back to Groq 20b after Groq 120b 429', async () => {
-    // Mock sequence: Gemini (503), Groq-120b (429), Groq-20b (success with grounded reply)
+    // Mock sequence needs to account for:
+    // 1. gemini-4-hydrogen -> 503
+    // 2. gemini-3.8-flash -> 503 (retryable)
+    // 3. Groq-120b -> 429 (retryable)
+    // 4. Groq-20b -> success
     const fetchMock = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Gemini fails
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })) // Groq-120b fails with retryable
-      .mockResolvedValueOnce(groqOk(groundedReply())); // Groq-20b succeeds
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Call 1: gemini-4-hydrogen
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'service unavailable' }), { status: 503 })) // Call 2: gemini-3.8-flash
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })) // Call 3: Groq-120b fails with retryable
+      .mockResolvedValueOnce(groqOk(groundedReply())); // Call 4: Groq-20b succeeds
     
     const { json } = await chat(ask(), deps(fetchMock, { GEMINI_API_KEY: KEY, GROQ_API_KEY: GROQ_KEY }));
     
-    // Gemini failed (503), Groq 120b failed (429), Groq 20b succeeded
+    // Gemini failed (503 x2), Groq 120b failed (429), Groq 20b succeeded
     expect(json.source).toBe('gemini');
     expect(json.model).toBe(GROQ_FALLBACK_MODEL);
     expect(json.answer).toContain('2025-03-14');
@@ -541,8 +553,9 @@ describe('the server key on a Worker', () => {
     const { json } = await chat(ask(), deps(fetchMock, { PAPERTRAIL_RUNTIME: 'cloudflare' }));
     expect(json.source).toBe('gemini');
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(`${GEMINI_URL}?key=${encodeURIComponent(KEY)}`);
-    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
+    // Key must be in the x-goog-api-key header, not in the URL query string.
+    expect(url).toBe(GEMINI_URL);
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json', 'x-goog-api-key': KEY });
   });
 });
 

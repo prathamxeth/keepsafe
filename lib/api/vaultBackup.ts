@@ -9,6 +9,7 @@ import { BackupStorageError, buildSafeBackup, checkRestoreIdentity, restoreSafeB
 import { openDocumentStore, type SqlStore } from '@/lib/documents/store';
 import { type BackupArchive, BackupFormatError, backupFileName, MAX_BACKUP_CHARACTERS, parseBackup, sealBackup } from '@/lib/security/vaultBackup';
 import { rejectCrossOrigin } from './origin';
+import { rejectPassphraseHeader } from './passphraseGuard';
 
 export interface VaultBackupDeps {
   store?: SqlStore;
@@ -22,6 +23,8 @@ const storeOf = (deps: VaultBackupDeps): Promise<SqlStore> => (deps.store ? Prom
 export async function handleExportVaultBackup(request: Request, deps: VaultBackupDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   const now = new Date();
   try {
     const content = await buildSafeBackup(await storeOf(deps), now);
@@ -52,6 +55,8 @@ export async function handleExportVaultBackup(request: Request, deps: VaultBacku
 export async function handleImportVaultBackup(request: Request, deps: VaultBackupDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > MAX_BACKUP_CHARACTERS) return tooLarge();
   let text: string;

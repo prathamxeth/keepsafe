@@ -7,6 +7,7 @@ import { readStoredEnvelope, saveStoredEnvelope } from '@/lib/documents/envelope
 import { openDocumentStore, type SqlStore } from '@/lib/documents/store';
 import { vaultEnvelopeRecordSchema } from '@/lib/security/vaultEnvelope';
 import { rejectCrossOrigin } from './origin';
+import { rejectPassphraseHeader } from './passphraseGuard';
 
 export interface VaultEnvelopeDeps {
   store?: SqlStore;
@@ -20,6 +21,8 @@ const storeOf = (deps: VaultEnvelopeDeps): Promise<SqlStore> => (deps.store ? Pr
 export async function handleGetVaultEnvelope(request: Request, deps: VaultEnvelopeDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   return json({ envelope: await readStoredEnvelope(await storeOf(deps)) }, 200);
 }
 
@@ -30,6 +33,8 @@ export async function handleGetVaultEnvelope(request: Request, deps: VaultEnvelo
 export async function handlePostVaultEnvelope(request: Request, deps: VaultEnvelopeDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > MAX_RECORD_BYTES) return json({ error: 'envelope_too_large' }, 413);
   let raw: unknown;

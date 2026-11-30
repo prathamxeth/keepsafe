@@ -10,6 +10,7 @@ import { MAX_QUESTION_LENGTH } from '../ask/parseQuestion';
 import type { AskResponse, Phraser } from '../ask/types';
 import { answerDocumentQuestion, detectDocumentIntent } from '../documents/ask';
 import { localStore, openDocumentStore, type SqlStore } from '../documents/store';
+import { rejectPassphraseHeader } from './passphraseGuard';
 
 // A strict object: any other key is a bad request. The question is trimmed before its length is
 // checked, so a string of spaces is empty.
@@ -51,8 +52,9 @@ export async function answerFromVault(question: string, deps: AskDeps = {}): Pro
 
 /** 200 for `answered` and `not_found` (not found is an answer, not an error). */
 export async function handleAsk(request: Request, deps: AskDeps = {}): Promise<Response> {
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   let raw: unknown;
-  if (request.headers.has('x-vault-passphrase') || request.headers.has('x-passphrase')) return json({ error: 'secret_transport_forbidden' }, 400);
   try {
     raw = await request.json();
   } catch {

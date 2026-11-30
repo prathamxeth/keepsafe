@@ -13,6 +13,7 @@ import { verifyAnswer } from '../ask/verify';
 import { CHAT_MAX_CONTEXT_CHARS, CHAT_MAX_MESSAGE_CHARS, CHAT_MAX_MESSAGES, type ChatMessage, type ChatResponse } from '../chat/contract';
 import { getCloudflareEnv, getRuntime } from '../db/driver';
 import { answerFromVault, type AskDeps } from './ask';
+import { rejectPassphraseHeader } from './passphraseGuard';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
@@ -165,11 +166,12 @@ interface GeminiAttempt {
 }
 
 async function askGeminiModel(input: { key: string; model: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<GeminiAttempt> {
-  const url = `${GEMINI_ENDPOINT}/${input.model}:generateContent?key=${encodeURIComponent(input.key)}`;
+  const url = `${GEMINI_ENDPOINT}/${input.model}:generateContent`;
   try {
     const response = await input.fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Use the x-goog-api-key header instead of ?key= to keep the key out of access logs.
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': input.key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
         contents: input.contents,
@@ -329,7 +331,8 @@ async function askGroq(input: { key: string; messages: Array<{ role: 'system' | 
 
 /** 200 with the answer, a source of 'gemini' or 'local', and the vault's own receipt citations. */
 export async function handleChat(request: Request, deps: ChatDeps = {}): Promise<Response> {
-  if (request.headers.has('x-vault-passphrase') || request.headers.has('x-passphrase')) return json({ error: 'secret_transport_forbidden' }, 400);
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
 
   let raw: unknown;
   try {

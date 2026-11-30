@@ -27,6 +27,7 @@ import { PERSONAL_DOC_TYPES, type PersonalDocType } from '../extract/personalDoc
 import { MAX_INGEST_BYTES } from '../config';
 import { JSON_ENVELOPE_ALLOWANCE_BYTES, readJsonWithLimit } from './bodyLimit';
 import { rejectCrossOrigin } from './origin';
+import { rejectPassphraseHeader } from './passphraseGuard';
 
 export interface DocumentDeps {
   store?: SqlStore;
@@ -69,6 +70,8 @@ export async function handleVaultStatus(deps: DocumentDeps = {}): Promise<Respon
 export async function handleListDocuments(request: Request, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   const holderParam = new URL(request.url).searchParams.get('holder');
   const holder = holderParam === null ? undefined : normalizeHolderProfile(holderParam);
   if (holderParam !== null && holder === null) return invalid();
@@ -189,6 +192,8 @@ const ID_RE = /^[1-9][0-9]{0,15}$/;
 export async function handleRevealDocument(request: Request, idParam: string, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   if (!ID_RE.test(idParam)) return invalid();
   const passphrase = await passphraseFromJson(request);
   if (passphrase === null) return invalid();
@@ -213,6 +218,8 @@ function blobBytes(value: unknown): Uint8Array {
 export async function handleEncryptedDocumentFile(request: Request, idParam: string, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   if (!ID_RE.test(idParam)) return invalid();
   const row = await (await storeOf(deps)).first<{ encrypted_payload: unknown; stored_path: string }>(
     'SELECT encrypted_payload, stored_path FROM personal_documents WHERE id = ?',
@@ -237,6 +244,8 @@ export function safeDownloadName(name: string): string {
 export async function handleDocumentFile(request: Request, idParam: string, deps: DocumentDeps = {}): Promise<Response> {
   const cross = rejectCrossOrigin(request);
   if (cross !== null) return cross;
+  const forbidden = rejectPassphraseHeader(request);
+  if (forbidden !== null) return forbidden;
   if (!ID_RE.test(idParam)) return invalid();
   const passphrase = await passphraseFromJson(request);
   if (passphrase === null) return invalid();
