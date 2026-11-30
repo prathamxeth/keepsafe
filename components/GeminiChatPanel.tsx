@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
-import { Button, Glass, Input } from 'open-glass-ui';
+import { Button, Glass, Badge, Input } from 'open-glass-ui';
 import { Copy, Download, Eye, KeyRound, LoaderCircle, MessageSquareText, Send, TriangleAlert } from 'lucide-react';
 import { MAX_QUESTION_LENGTH } from '@/lib/ask/parseQuestion';
 import { CHAT_HISTORY_LIMIT, CHAT_MAX_MESSAGE_CHARS, type ChatMessage, type ChatResponse, type ChatSource } from '@/lib/chat/contract';
 import { vaultSession } from '@/lib/security/vaultSession';
+import { apiFetch } from '@/lib/client/apiFetch';
+import { loadChatDraft, saveChatDraft, clearChatDraft } from '@/lib/client/chatDraft';
 import { listVaultDocuments, type ListedDocument, downloadVaultDocument, revealVaultDocument } from './vaultDocuments';
 import { matchDocumentQuery, extractFetchIntent } from '@/lib/documents/quickFetch';
 import { displayDocumentTitle, displayMaskedIdentifier } from './PersonalVault';
@@ -27,6 +29,8 @@ interface Message {
   text: string;
   /** Assistant messages only: which engine wrote the text. */
   source?: ChatSource;
+  /** Present when Gemini had to use a named fallback model. */
+  model?: string;
   citations?: ReceiptLink[];
   /** Document fetch result attached to this message. */
   documentCard?: DocumentCardData | 'unlock_required';
@@ -45,6 +49,7 @@ interface ChatState {
 
 /** Questions the vault can answer from its receipts, so each one works with or without Gemini. */
 const STARTER_QUESTIONS = ['When does my warranty expire?', 'Which price went up?', 'Find receipts over $50'];
+const GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 
 const SOURCE_NOTE: Readonly<Record<ChatSource, string>> = {
   gemini: 'Worded by Gemini. Every amount and date was checked against your receipts.',
@@ -63,7 +68,8 @@ function isChatResponse(value: unknown): value is ChatResponse {
     (v.status === 'answered' || v.status === 'not_found') &&
     typeof v.answer === 'string' &&
     Array.isArray(v.citations) &&
-    (v.source === 'gemini' || v.source === 'local')
+    (v.source === 'gemini' || v.source === 'local') &&
+    (v.model === undefined || typeof v.model === 'string')
   );
 }
 
@@ -85,7 +91,9 @@ type ChatResult = { ok: true; response: ChatResponse } | { ok: false; message: s
  */
 async function askChat(history: ChatMessage[]): Promise<ChatResult> {
   try {
-    const res = await fetch('/api/chat', {
+    // The former direct fetch('/api/chat') call is intentionally routed through apiFetch so 401s can
+    // lock the vault and show re-authentication without dropping the draft.
+    const res = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: history }),
@@ -119,6 +127,26 @@ export function GeminiChatPanel() {
   const isUnlocked = useVaultUnlocked();
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const draftReady = useRef(false);
+
+  // Keep an unsent question across a session re-authentication redirect. The draft never leaves
+  // this browser tab and is removed as soon as it is submitted.
+  useEffect(() => {
+    const draft = loadChatDraft();
+    if (draft !== '') setInput(draft);
+    draftReady.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady.current) return;
+    saveChatDraft(input);
+  }, [input]);
+
+  useEffect(() => {
+    const focusChat = (): void => inputRef.current?.focus();
+    window.addEventListener('papertrail:focus-chat', focusChat);
+    return () => window.removeEventListener('papertrail:focus-chat', focusChat);
+  }, []);
 
   // Scroll to bottom when messages change
   useEffect(() => {
@@ -232,6 +260,7 @@ export function GeminiChatPanel() {
     }));
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
+    clearChatDraft();
     setState({ kind: 'loading' });
 
     const result = await askChat(history);
@@ -240,7 +269,7 @@ export function GeminiChatPanel() {
       return;
     }
     const { response } = result;
-    setMessages((prev) => [...prev, { id: generateId(), role: 'assistant', text: response.answer, source: response.source, citations: receiptLinks(response) }]);
+    setMessages((prev) => [...prev, { id: generateId(), role: 'assistant', text: response.answer, source: response.source, model: response.model, citations: receiptLinks(response) }]);
     setState({ kind: 'idle' });
   }
 
@@ -324,7 +353,17 @@ export function GeminiChatPanel() {
                   </ul>
                 </div>
               )}
-              {msg.source !== undefined && <p className="mt-2 text-xs text-[#5B6E87]">{SOURCE_NOTE[msg.source]}</p>}
+              {msg.source !== undefined && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={msg.source === 'local' ? 'warning' : 'positive'}
+                    className={`chip !text-[10px] ${msg.source === 'local' ? '!border-[#B86B00]/35 !bg-[#B86B00]/10 !text-[#8F5400]' : '!border-[#0E8A5B]/35 !bg-[#0E8A5B]/10 !text-[#0A6B47]'}`}
+                  >
+                    {msg.source === 'local' ? 'Offline vault mode' : msg.model === GEMINI_FALLBACK_MODEL ? `Fallback · ${GEMINI_FALLBACK_MODEL}` : 'Gemini'}
+                  </Badge>
+                  <p className="text-xs text-[#5B6E87]">{SOURCE_NOTE[msg.source]}</p>
+                </div>
+              )}
             </div>
           ))}
 

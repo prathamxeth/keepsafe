@@ -15,6 +15,7 @@ import { AUTO_LOCK_MS } from '@/lib/documents/types';
 import { TONE_CLASSES, TONE_NAMES } from './CountdownBadge';
 import { badgeTone, countdownLabel, daysLeft, todayUtc } from './badgeState';
 import { formatDate } from './format';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { useVaultUnlocked } from './useVaultSession';
 import { VaultUnlockModal } from './VaultUnlockModal';
 import { DOCUMENT_AAD, downloadVaultDocument, listVaultDocuments, revealVaultDocument, type ListedDocument } from './vaultDocuments';
@@ -72,6 +73,31 @@ export function displayDocumentTitle(title: string | null | undefined): string {
 export function displayMaskedIdentifier(masked: string | null | undefined): string | null {
   const value = masked?.trim() ?? '';
   return value === '' || /^\[[^\]]*\]$/.test(value) ? null : value;
+}
+
+function DocumentSkeleton() {
+  return (
+    <Glass className="panel space-y-3 p-4" aria-hidden="true">
+      <div className="flex items-center gap-3">
+        <span className="h-9 w-9 animate-pulse rounded-xl bg-[#9BA4B2]/25" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <span className="block h-3 w-2/3 animate-pulse rounded bg-[#9BA4B2]/25" />
+          <span className="block h-2.5 w-1/2 animate-pulse rounded bg-[#9BA4B2]/20" />
+        </div>
+      </div>
+      <div className="flex gap-2"><span className="h-5 w-24 animate-pulse rounded-full bg-[#9BA4B2]/20" /><span className="h-5 w-20 animate-pulse rounded-full bg-[#9BA4B2]/20" /></div>
+      <span className="block h-8 w-full animate-pulse rounded-xl bg-[#9BA4B2]/15" />
+    </Glass>
+  );
+}
+
+function DocumentLoadingSkeletons() {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2" aria-label="Loading documents" role="status">
+      <DocumentSkeleton />
+      <DocumentSkeleton />
+    </div>
+  );
 }
 
 /** The Personal Vault tab: unlock, add an ID or policy, see what is expiring, reveal or download. */
@@ -179,10 +205,7 @@ export function PersonalVault() {
         </p>
       )}
       {docs === null || loading ? (
-        <p className="flex items-center gap-2 text-sm text-[#4E6784]">
-          <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
-          Loading documents
-        </p>
+        <DocumentLoadingSkeletons />
       ) : visibleDocs !== null && visibleDocs.length === 0 ? (
         <Glass className="panel p-8 text-center">
           <p className="text-sm text-[#334A66]">No personal documents match this holder.</p>
@@ -284,7 +307,7 @@ export function AddDocument({ onAdded }: { onAdded: () => Promise<void> }) {
       encrypted.ciphertext.fill(0);
       encrypted.iv.fill(0);
 
-      const res = await fetch('/api/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyInput) });
+      const res = await apiFetch('/api/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyInput) });
       const body = (await res.json().catch(() => null)) as { status?: string; reason?: string; review_reasons?: Array<keyof typeof REVIEW_LABELS> } | null;
       if (body?.status === 'created') setNotice({ tone: 'ok', text: 'Added to your safe.' });
       else if (body?.status === 'needs_review') setNotice({ tone: 'review', text: 'Added to your safe. It needs a quick look.' });

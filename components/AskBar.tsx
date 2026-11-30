@@ -8,6 +8,7 @@ import { LoaderCircle, MessageSquareText, Search, TriangleAlert } from 'lucide-r
 import type { ParsedFilter } from '@/lib/ask/parseQuestion';
 import type { AskResponse, Citation, DocumentCitation } from '@/lib/ask/types';
 import { vaultSession } from '@/lib/security/vaultSession';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { formatDate } from './format';
 import { INTENT_LABELS } from './labels';
 
@@ -45,7 +46,7 @@ export function AskBar() {
     setState({ kind: 'loading' });
     try {
       // Document questions are answered from public metadata, so the Vault Password never leaves the browser.
-      const res = await fetch('/api/ask', {
+      const res = await apiFetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: trimmed }),

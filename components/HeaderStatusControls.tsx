@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Glass } from 'open-glass-ui';
-import { Settings, X } from 'lucide-react';
+import { LockKeyhole, Settings, X } from 'lucide-react';
+import { apiFetch } from '@/lib/client/apiFetch';
+import { vaultSession } from '@/lib/security/vaultSession';
+import { useVaultUnlocked } from './useVaultSession';
 import { ConnectDevicesPanel } from './DrawerPanel';
 import { VaultBackupControls } from './VaultBackupControls';
 import { LiveRefresh } from './LiveRefresh';
@@ -22,6 +25,42 @@ const tokenStatusText: Readonly<Record<ShareTokenStatus, string>> = {
   disabled: 'Share-token protection is not configured for this vault.',
   invalid: 'Share-token protection is configured incorrectly. Requests are refused until it is fixed.',
 };
+
+function LockVaultButton() {
+  const unlocked = useVaultUnlocked();
+  const [busy, setBusy] = useState(false);
+
+  async function lockVault(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    // Clear browser-held key material before making the network request. The vault is safe even
+    // if the logout endpoint is unavailable or the access cookie has already expired.
+    vaultSession.lock();
+    try {
+      const response = await apiFetch('/api/auth/logout', { method: 'POST' });
+      if (response.ok || response.status === 401) window.location.assign('/?locked=1');
+    } catch {
+      // The in-memory vault is already locked. The next request will ask for access again.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="quiet"
+      onClick={() => void lockVault()}
+      disabled={busy}
+      aria-label="Lock Vault"
+      title={unlocked ? 'Lock Vault and sign out' : 'Vault is locked'}
+      className="!text-xs"
+    >
+      <LockKeyhole aria-hidden="true" className="h-4 w-4" />
+      {busy ? 'Locking…' : 'Lock Vault'}
+    </Button>
+  );
+}
 
 /**
  * The compact header controls. Device setup renders through a document-body portal so the dialog
@@ -91,6 +130,7 @@ export function HeaderStatusControls({ initialVersion, shareTokenStatus }: Heade
     <>
       <div className="flex items-center gap-2">
         <QuickFetchTrigger />
+        <LockVaultButton />
         <LiveRefresh initialVersion={initialVersion} />
         <Button
           type="button"

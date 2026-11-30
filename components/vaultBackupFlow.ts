@@ -1,5 +1,6 @@
 // The Safe backup actions. No request carries the Vault Password. Every check that needs it runs in this browser, against
 // the key record the server stores, before a backup is made or a file is sent.
+import { apiFetch } from '@/lib/client/apiFetch';
 import { envelopeUsesKey, openMetadata, verifyAndUnwrapEnvelope } from '@/lib/security/vaultCrypto';
 import { backupFileName, BackupFormatError, countBackup, parseBackup, type BackupArchive } from '@/lib/security/vaultBackup';
 import { toPublicEnvelope } from '@/lib/security/vaultEnvelope';
@@ -15,7 +16,7 @@ const NO_KEY_RECORD = 'This backup has documents but no key record, so they cann
 const NO_SAVED_KEY = 'This safe has documents but no saved key record, so a backup could not be restored later. Nothing was made.';
 const OTHER_PASSWORD = 'This backup was made with a different Vault Password, so nothing was restored.';
 const SAFE_FILE_NAME = /^[A-Za-z0-9._-]+$/;
-const browserFetch: FetchLike = (input, init) => fetch(input, init);
+const browserFetch: FetchLike = (input, init) => apiFetch(input, init);
 
 export interface RestoreTally {
   added: number;

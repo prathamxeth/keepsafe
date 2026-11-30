@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from 'open-glass-ui';
 import { LoaderCircle, MailPlus } from 'lucide-react';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { ingestReasonLabel } from './labels';
 import { buildSimulatedEmail } from './simulateEmailPayload';
 
@@ -25,7 +26,7 @@ export function SimulateEmailButton() {
     setOutcome(null);
     const payload = buildSimulatedEmail();
     try {
-      const res = await fetch('/api/ingest/email', {
+      const res = await apiFetch('/api/ingest/email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

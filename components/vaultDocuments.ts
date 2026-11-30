@@ -1,6 +1,7 @@
 // Browser-side access to the Personal Vault's documents. The server returns ciphertext and public metadata only, so each
 // reveal and download is decrypted here, with the document key this browser unwrapped at unlock. Documents that the
 // server encrypted before browser encryption were sealed with the Vault Password, so they are opened here too.
+import { apiFetch } from '@/lib/client/apiFetch';
 import { isSensitivePayload } from '@/lib/documents/domain';
 import {
   DOC_TYPE_LABELS,
@@ -17,7 +18,7 @@ export const DOCUMENT_AAD: Uint8Array = new TextEncoder().encode(JSON.stringify(
 
 const LIST_ENDPOINT = '/api/documents';
 const SAFE_MIME: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg']);
-const browserFetch: FetchLike = (input, init) => fetch(input, init);
+const browserFetch: FetchLike = (input, init) => apiFetch(input, init);
 
 /** A document as the list returns it: its summary and its encrypted envelope fields. */
 export interface ListedDocument extends PersonalDocumentSummary {

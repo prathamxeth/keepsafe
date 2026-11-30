@@ -18,6 +18,8 @@ export type ChatSource = 'gemini' | 'local';
  */
 export interface ChatResponse extends AskResponse {
   source: ChatSource;
+  /** Set when Gemini used a named fallback model, so the UI can explain the response path. */
+  model?: string;
 }
 
 /** Most messages one request may carry. */

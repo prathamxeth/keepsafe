@@ -32,6 +32,7 @@ export function QuickFetchTrigger() {
         variant="quiet"
         onClick={() => setShowModal(true)}
         className="!text-xs"
+        aria-keyshortcuts="Control+K Meta+K"
         title="Quick Fetch (⌘K / Ctrl+K)"
       >
         <Search aria-hidden="true" className="h-4 w-4" />

@@ -6,9 +6,12 @@ import { useRef, useState, type DragEvent } from 'react';
 import { Button, Glass } from 'open-glass-ui';
 import { motion } from 'motion/react';
 import { CircleCheck, CircleX, CloudUpload, Copy, LoaderCircle, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { ingestReasonLabel } from './labels';
 
 type Status = 'created' | 'needs_review' | 'duplicate' | 'rejected' | 'failed';
+
+type UploadStage = 'uploading' | 'extracting' | 'saved' | null;
 
 interface FileResult {
   filename: string;
@@ -49,6 +52,7 @@ export function DropZone() {
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<UploadStage>(null);
   const [results, setResults] = useState<FileResult[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,10 +66,16 @@ export function DropZone() {
       return;
     }
     setBusy(true);
+    setStage('uploading');
     try {
       const form = new FormData();
       for (const f of toSend) form.append('files', f, f.name);
-      const res = await fetch('/api/ingest/upload', { method: 'POST', body: form });
+      // The server extracts while this request is in flight. Showing the second stage after a
+      // short upload window gives people useful progress without pretending the server streamed it.
+      const extractionTimer = window.setTimeout(() => setStage('extracting'), 350);
+      const res = await apiFetch('/api/ingest/upload', { method: 'POST', body: form });
+      window.clearTimeout(extractionTimer);
+      setStage('extracting');
       const body = (await res.json().catch(() => null)) as { results?: unknown } | null;
       const server = Array.isArray(body?.results) ? body.results.filter(isFileResult) : null;
       if (server === null || server.length !== toSend.length) {
@@ -75,11 +85,14 @@ export function DropZone() {
       // Server results come back in request order; put the locally refused files back in place.
       let next = 0;
       setResults(files.map((f) => (f.size > MAX_UPLOAD_BYTES ? local(f) : server[next++])));
+      setStage(server.some((r) => r.status === 'created' || r.status === 'needs_review') ? 'saved' : null);
       if (server.some((r) => r.status === 'created' || r.status === 'needs_review')) router.refresh();
     } catch {
+      setStage(null);
       setError('Could not reach the vault. Is KeepSafe still running?');
     } finally {
       setBusy(false);
+      window.setTimeout(() => setStage(null), 1800);
     }
   }
 
@@ -136,6 +149,21 @@ export function DropZone() {
             </>
           )}
         </p>
+        {(busy || stage !== null) && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5" aria-live="polite">
+            <span className={`chip !text-[10px] ${stage === 'uploading' ? 'border-[#3B74B4]/45 bg-[#3B74B4]/10 text-[#255387]' : 'border-[#9BA4B2]/45 bg-white/55 text-[#5B6E87]'}`}>
+              {stage === 'uploading' && <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin" />}
+              Uploading…
+            </span>
+            <span className={`chip !text-[10px] ${stage === 'extracting' ? 'border-[#3B74B4]/45 bg-[#3B74B4]/10 text-[#255387]' : 'border-[#9BA4B2]/45 bg-white/55 text-[#5B6E87]'}`}>
+              {stage === 'extracting' && <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin" />}
+              Extracting receipt…
+            </span>
+            <span className={`chip !text-[10px] ${stage === 'saved' ? 'border-[#0E8A5B]/35 bg-[#0E8A5B]/10 text-[#0A6B47]' : 'border-[#9BA4B2]/45 bg-white/55 text-[#5B6E87]'}`}>
+              Saved to vault
+            </span>
+          </div>
+        )}
         {busy && (
           <span aria-hidden="true" className="block h-1 w-32 overflow-hidden rounded-full bg-[#0F1E33]/10">
             <span className="block h-full w-1/3 animate-pulse rounded-full bg-[#3B74B4]" />

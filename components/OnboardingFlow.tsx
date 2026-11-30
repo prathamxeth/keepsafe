@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from 'r
 import { Button, Glass, Input } from 'open-glass-ui';
 import { motion, AnimatePresence } from 'motion/react';
 import { Check, CircleX, CloudUpload, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { unlockSafe } from './vaultSafe';
@@ -105,7 +106,7 @@ export function OnboardingFlow({ onComplete, onDismiss }: OnboardingFlowProps) {
     formData.append('files', file, file.name);
 
     try {
-      const res = await fetch('/api/ingest/upload', { method: 'POST', body: formData });
+      const res = await apiFetch('/api/ingest/upload', { method: 'POST', body: formData });
       const body = (await res.json()) as { results?: Array<{ status: string; receiptId?: number; reasons?: string[] }> };
 
       if (res.ok && body.results?.[0]) {

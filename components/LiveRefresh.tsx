@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/client/apiFetch';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from 'open-glass-ui';
@@ -29,7 +30,7 @@ export function LiveRefresh({ initialVersion }: { initialVersion: string }) {
       if (inFlight || document.hidden) return;
       inFlight = true;
       try {
-        const res = await fetch('/api/vault/version', { cache: 'no-store', signal: controller.signal });
+        const res = await apiFetch('/api/vault/version', { cache: 'no-store', signal: controller.signal });
         if (!res.ok) throw new Error(`status ${res.status}`);
         const body = (await res.json()) as { version?: unknown };
         setOnline(true);

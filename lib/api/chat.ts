@@ -183,11 +183,16 @@ async function askGeminiModel(input: { key: string; model: string; contents: Gem
   }
 }
 
+interface GeminiAnswer {
+  text: string;
+  model: string;
+}
+
 /** Tries the primary Gemini model, then the fallback for retryable upstream failures. */
-async function askGemini(input: { key: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<string | null> {
+async function askGemini(input: { key: string; contents: GeminiContent[]; fetchImpl: typeof fetch; timeoutMs: number }): Promise<GeminiAnswer | null> {
   for (const model of GEMINI_MODELS) {
     const attempt = await askGeminiModel({ ...input, model });
-    if (attempt.text !== null) return attempt.text;
+    if (attempt.text !== null) return { text: attempt.text, model };
     if (!attempt.retryable || model === GEMINI_MODELS[GEMINI_MODELS.length - 1]) return null;
   }
   return null;
@@ -239,20 +244,20 @@ export async function handleChat(request: Request, deps: ChatDeps = {}): Promise
   const key = await resolveGeminiApiKey(deps.env);
   if (key === null) return fromVault();
 
-  const text = await askGemini({
+  const answer = await askGemini({
     key,
     contents: toGeminiContents(messages.slice(0, -1), latestTurn(question, vaultAnswer, vaultContext)),
     fetchImpl: deps.fetch ?? fetch,
     timeoutMs: deps.geminiTimeoutMs ?? GEMINI_TIMEOUT_MS,
   });
-  if (text === null) return fromVault();
+  if (answer === null) return fromVault();
 
   // The reply may contain only amounts, dates and receipt numbers the vault itself cited.
-  const checked = verifyAnswer(text, local.citations);
+  const checked = verifyAnswer(answer.text, local.citations);
   if (!checked.ok) {
     console.warn(`[chat] Gemini's reply had ${checked.problems.length} fact(s) the vault did not supply; answering from the vault instead`);
     return fromVault();
   }
-  const body: ChatResponse = { ...local, answer: text, phrasing: 'llm', source: 'gemini' };
+  const body: ChatResponse = { ...local, answer: answer.text, phrasing: 'llm', source: 'gemini', ...(answer.model === GEMINI_FALLBACK_MODEL ? { model: answer.model } : {}) };
   return json(body, 200);
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Button, Glass, Input } from 'open-glass-ui';
 import { KeyRound, LoaderCircle, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { AUTO_LOCK_MS } from '@/lib/documents/types';
+import { apiFetch } from '@/lib/client/apiFetch';
 import { isAcceptablePassphrase } from '@/lib/security/vaultCrypto';
 import { vaultSession } from '@/lib/security/vaultSession';
 import { unlockSafe } from './vaultSafe';
@@ -27,7 +28,7 @@ export function VaultUnlockModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/documents/unlock')
+    apiFetch('/api/documents/unlock')
       .then((r) => r.json() as Promise<{ initialized?: boolean }>)
       .then((b) => !cancelled && setSetup(b.initialized === false ? 'create' : 'unlock'))
       .catch(() => !cancelled && setSetup('unlock'));

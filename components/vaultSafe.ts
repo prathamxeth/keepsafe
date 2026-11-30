@@ -1,6 +1,7 @@
 // The browser's half of the vault key record. The Vault Password is used here and nowhere else: it derives the key
 // that unwraps the stored document key. Only public material (salt, wrapped key, canary) crosses to the server, through
 // the envelope endpoint.
+import { apiFetch } from '@/lib/client/apiFetch';
 import { createVaultEnvelope, openMetadata, verifyAndUnwrapEnvelope } from '@/lib/security/vaultCrypto';
 import { newVaultId, toPublicEnvelope, toRecord, vaultEnvelopeRecordSchema, type VaultEnvelopeRecord } from '@/lib/security/vaultEnvelope';
 import { listVaultDocuments } from './vaultDocuments';
@@ -9,7 +10,7 @@ export const ENVELOPE_ENDPOINT = '/api/vault/envelope';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const browserFetch: FetchLike = (input, init) => fetch(input, init);
+const browserFetch: FetchLike = (input, init) => apiFetch(input, init);
 
 /** The stored key record, or null when no safe has been set up on this device. */
 export async function fetchStoredEnvelope(fetcher: FetchLike = browserFetch): Promise<VaultEnvelopeRecord | null> {
