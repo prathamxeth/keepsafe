@@ -1,16 +1,34 @@
+# Dependencies
 node_modules/
+
+# Build outputs
 .next/
-data/
-coverage/
 .open-next/
 .wrangler/
-.dev.vars
-cloudflare-env.d.ts
-inbox-drop/.failed/
+*.tsbuildinfo
+
+# Coverage
+coverage/
+
+# Local data
+data/
+*.db
+
+# Environment files (keep example)
 .env
 .env.local
-*.db
+.env*.local
+.dev.vars
+
+# OS files
 .DS_Store
-# Tesseract language data (about 5 MB): a download cache or a local OCR_LANG_PATH copy.
+
+# Generated types
+cloudflare-env.d.ts
+
+# Inbox failed folder
+inbox-drop/.failed/
+
+# Tesseract language data (about 5 MB)
 *.traineddata
 *.traineddata.gz
