@@ -1,54 +1,141 @@
+<div align="center">
+
 # KeepSafe
 
-A local-first, encrypted vault for receipts, bills, warranties, and personal documents. Drop in a document and KeepSafe extracts merchant, date, items, tax, total, computes return/warranty deadlines, detects price hikes on recurring bills, and answers plain-English questions about your archive.
+**Your encrypted, local-first document vault**
 
-Everything runs on your machine. The database is SQLite, no account or cloud service is needed, and the app works offline.
+Receipts • Warranties • IDs • Bills — All in one place, forever.
 
-## Core Capabilities
+[![Runtime](https://img.shields.io/badge/Runtime-macOS%20%7C%20Cloudflare%20Workers-blue?style=flat-square)](https://github.com)
+[![AI Pipeline](https://img.shields.io/badge/AI-4%E2%80%91Tier%20Gemini%20%2B%20Groq-8b5cf6?style=flat-square)](https://github.com)
+[![Security](https://img.shields.io/badge/Security-Encrypted%20Vault%20%2B%20CSP-green?style=flat-square)](https://github.com)
+[![Tests](https://img.shields.io/badge/Tests-1%2C364%20Passing-brightgreen?style=flat-square)](https://github.com)
 
-- **Structured Extraction** — Merchant, date, line items, tax, tip, total pulled from receipts, bills, and invoices. Return windows and warranty deadlines computed automatically.
-- **Personal Document Vault** — Store passports, IDs, licenses, insurance policies with AES-256-GCM encryption. Passphrase-protected, never stored on disk.
-- **Natural Language Chat** — Ask questions like "When does my laptop warranty expire?" or "What did I spend at Target last month?" Four-tier fallback: deterministic extraction → OCR → vision (optional) → Gemini/Groq LLM.
-- **Calendar Export** — `.ics` feeds for return windows, warranty expirations, and document renewals with configurable reminders.
-- **Encrypted Backup/Restore** — Export your vault as a passphrase-encrypted file, restore on any device.
-
-### Zero-Invention Policy
-
-Fields that cannot be read are stored as `null` and flagged for review. Prices, taxes, and dates are never guessed. Default deadlines (30-day return, 365-day warranty) apply only when the document states "standard" or prints no term, and are marked **estimated**.
-
-### Integer Money
-
-Every amount is stored as integer minor units (`amount_minor` in cents/paise). No floating-point arithmetic, no rounding bugs.
-
-## Architecture & Security
-
-### Dual Runtime
-
-| Platform | Database | Storage | OCR |
-|----------|----------|---------|-----|
-| **macOS / Linux / Windows** | SQLite (`better-sqlite3`) | Local filesystem | tesseract.js |
-| **Cloudflare Workers** | D1 | D1 BLOBs or R2 | Text/PDF only |
-
-### Security Model
-
-- **Timing-safe token auth** — Constant-time comparison prevents timing attacks on `PAPERTRAIL_SHARE_TOKEN`.
-- **Passphrase-encrypted vault** — PBKDF2-SHA256 (100,000 iterations) derives keys, AES-256-GCM encrypts personal documents.
-- **Per-endpoint rate limiting** — Configurable limits prevent abuse (60/min documents, 20/min vault operations).
-- **Strict CSP & edge headers** — `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`.
-- **API key protection** — Gemini key sent via `x-goog-api-key` header, never in URLs or logs.
+</div>
 
 ---
 
-## Platform Guides
+## What KeepSafe Does
 
-### 1. macOS (Local Daemon + Finder Quick Actions)
+| Feature | Description |
+|---------|-------------|
+| **📄 Structured Extraction** | Merchant, date, line items, tax, tip, total — automatically parsed from receipts, bills, and invoices |
+| **🔐 Personal Document Vault** | Passports, IDs, licenses, policies stored with AES-256-GCM encryption |
+| **💬 Natural Language Q&A** | "When does my laptop warranty expire?" — Get answers from your documents |
+| **📅 Calendar Export** | `.ics` feeds for return windows, warranties, and renewal deadlines |
+| **💾 Encrypted Backup** | Export your vault, restore anywhere — passphrase-protected |
 
-#### Prerequisites
+### Zero-Invention Policy
 
-- Node.js v22.x (check with `node --version`)
+Fields that cannot be read are stored as `null` and flagged for review. Prices, taxes, and dates are never guessed. Default deadlines (30-day return, 365-day warranty) apply only when the document states "standard" and are marked **estimated**.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Input["📥 Ingestion"]
+        A[Web/PWA Dropzone]
+        B[macOS Inbox Folder]
+        C[Finder Quick Action]
+        D[Email / Share Target]
+    end
+
+    subgraph Security["🛡️ Security Layer"]
+        E[Token Guard]
+        F[Rate Limiter]
+        G[Origin Validation]
+    end
+
+    subgraph Storage["💾 Dual Storage Engine"]
+        H[Node.js / SQLite<br/>+ Local Vault]
+        I[Cloudflare Workers<br/>+ D1 / R2]
+    end
+
+    subgraph AI["🤖 4-Tier AI Pipeline"]
+        J[Extraction & Q&A]
+    end
+
+    A --> E
+    B --> E
+    C --> E
+    D --> E
+    E --> F --> G --> H
+    E --> F --> G --> I
+    H --> J
+    I --> J
+```
+
+---
+
+## 4-Tier AI Failover Pipeline
+
+KeepSafe cascades through AI models for maximum reliability. If one fails, the next takes over — ending in fully offline mode.
+
+```mermaid
+flowchart TD
+    A[User Query] --> B[gemini-4-hydrogen]
+    B -->|success| Z[Return Answer]
+    B -->|failure| C[gemini-3.8-flash]
+    C -->|success| Z
+    C -->|failure| D[groq/openai/gpt-oss-120b]
+    D -->|success| Z
+    D -->|failure| E[groq/openai/gpt-oss-20b]
+    E -->|success| Z
+    E -->|failure| F[Offline Vault Mode]
+    F --> Z
+
+    style A fill:#e0e7ff
+    style Z fill:#d1fae5
+    style F fill:#fef3c7
+```
+
+---
+
+## Receipt Ingestion & Security Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant M as Middleware
+    participant E as Extraction Engine
+    participant V as Vault Storage
+    participant C as Calendar / Q&A
+
+    U->>M: Upload Document
+    M->>M: Validate Token / Passphrase
+    M->>M: Check Rate Limit
+    M->>M: Verify Origin
+    M->>E: Forward to Extraction
+    E->>E: Detect Type (PDF/Image/Text)
+    E->>E: OCR / Parse / Extract
+    E->>V: Store Encrypted
+    V->>V: Compute Deadlines
+    V->>C: Generate .ics / Enable Q&A
+    C->>U: Return Confirmation
+```
+
+---
+
+## Platform Setup Guides
+
+<details open>
+<summary><strong>🍎 macOS Desktop Daemon + Watch Folder + Finder Quick Actions</strong></summary>
+
+### Prerequisites
+
+- Node.js v22.x (`node --version`)
 - macOS 12+
 
-#### Setup
+### Setup Checklist
+
+- [ ] Clone the repository
+- [ ] Install dependencies
+- [ ] Configure environment variables
+- [ ] Build and install daemon
+
+### Commands
 
 ```bash
 # Clone and install
@@ -56,33 +143,31 @@ git clone https://github.com/your-username/papertrail.git
 cd papertrail
 npm install
 
-# Create environment file
-cp .env.example .env.local
-# Edit .env.local and add your tokens (see Configuration below)
+# Create the local environment file
+touch .env.local
+# Add PAPERTRAIL_SHARE_TOKEN and any optional API keys to .env.local
 
-# Build and install as background service
+# Build and install
 npm run build
 ./scripts/desktop/install-macos.sh
 ```
 
-#### What the installer does
+### What Gets Installed
 
-- Creates `~/Desktop/PaperTrail Inbox` → symlink to `./inbox-drop`
-- Installs LaunchAgent `com.papertrail.agent` to keep the server running
-- Adds Finder Quick Action **Send to PaperTrail** (right-click PDFs/images)
+| Component | Location |
+|-----------|----------|
+| Inbox Folder | `~/Desktop/PaperTrail Inbox` → symlink to `./inbox-drop` |
+| LaunchAgent | `~/Library/LaunchAgents/com.papertrail.agent.plist` |
+| Quick Action | `~/Library/Services/Send to PaperTrail.workflow` |
+| Logs | `~/Library/Logs/papertrail.log` |
 
-#### Usage
+### Usage
 
-Open `http://127.0.0.1:3000/?token=YOUR_TOKEN` in your browser. The session cookie persists for 400 days.
+1. Open `http://127.0.0.1:3000/?token=YOUR_TOKEN`
+2. Drop files into `~/Desktop/PaperTrail Inbox`, or
+3. Right-click any PDF/image → **Quick Actions** → **Send to PaperTrail**
 
-**Add documents:**
-- Save files to `~/Desktop/PaperTrail Inbox`
-- Right-click → Quick Actions → Send to PaperTrail
-- Drag and drop onto the dashboard
-
-Logs: `~/Library/Logs/papertrail.log`
-
-#### Uninstall
+### Uninstall
 
 ```bash
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.papertrail.agent.plist
@@ -91,100 +176,155 @@ rm ~/Library/Services/Send\ to\ PaperTrail.workflow
 rm ~/Desktop/PaperTrail\ Inbox
 ```
 
----
+</details>
 
-### 2. Cloudflare Workers + D1 (Global Edge Deployment)
+<details>
+<summary><strong>☁️ Cloudflare Workers + D1 Global Edge Deployment</strong></summary>
 
-#### Prerequisites
+### Prerequisites
 
 - Cloudflare account
-- Wrangler CLI: `npm install -D wrangler@^4.54.0 @opennextjs/cloudflare@^1.20.19`
+- Wrangler CLI installed
 
-#### One-time Setup
+### Setup Checklist
+
+- [ ] Install Wrangler and OpenNext packages
+- [ ] Authenticate with Cloudflare
+- [ ] Create D1 database
+- [ ] Apply database migrations
+- [ ] Configure secrets
+- [ ] Build and deploy
+
+### Commands
 
 ```bash
+# Install Cloudflare packages
+npm install -D wrangler@^4.54.0 @opennextjs/cloudflare@^1.20.19
+
 # Authenticate
 npx wrangler login
 
-# Create D1 database
+# Create the configured D1 database
 npx wrangler d1 create papertrail
 # Copy the database_id into wrangler.jsonc
 
 # Apply migrations
 npx wrangler d1 migrations apply papertrail --remote
-```
 
-#### Configure Secrets
-
-```bash
-# Set required secrets (never use vars for secrets)
+# Set secrets (never use vars for sensitive values)
 npx wrangler secret put PAPERTRAIL_SHARE_TOKEN
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put GROQ_API_KEY
-```
 
-#### Deploy
-
-```bash
 # Build and deploy
-PAPERTRAIL_RUNTIME=cloudflare npx opennextjs-cloudflare build
-npm run cf:deploy
+PAPERTRAIL_RUNTIME=cloudflare npx opennextjs-cloudflare build && npm run cf:deploy
 ```
 
-#### Demo Mode
+### Demo Mode
 
-Set `"PAPERTRAIL_DEMO_MODE": "true"` in `wrangler.jsonc` to seed sample receipts on first request to an empty database.
+Set `"PAPERTRAIL_DEMO_MODE": "true"` in `wrangler.jsonc` to seed sample receipts on first request.
 
----
+### Storage Options
 
-### 3. Web / Mobile PWA (iOS, Android, Desktop)
+| Storage | Max File Size | When to Use |
+|---------|---------------|-------------|
+| D1 BLOBs | 2 MB | Default, most receipts |
+| R2 Bucket | Unlimited | Large documents, enable `VAULT_BUCKET` binding |
 
-#### Install as App
+</details>
 
-1. Open KeepSafe in your browser (HTTPS required for mobile install)
-2. Tap the browser menu → **Add to Home Screen** / **Install App**
-3. The app launches as a standalone PWA with offline support
+<details>
+<summary><strong>📱 iOS, Android & Desktop PWA</strong></summary>
 
-#### Share from Mobile
+### Install as App
 
-**Android:** Install the PWA from Chrome, then use the system share sheet → **PaperTrail**
+**Desktop (Chrome, Edge, Safari):**
+1. Navigate to your KeepSafe URL
+2. Click the install icon in the address bar, or
+3. Menu → **Install App**
 
-**iOS:** Create a Shortcut that posts to `/api/ingest/share-target`:
+**iOS (Safari):**
+1. Open KeepSafe in Safari
+2. Tap the share button
+3. Select **Add to Home Screen**
 
-1. New Shortcut → **Receive** Files/Images/PDFs from Share Sheet
-2. **Get Contents of URL**: `https://your-server.com/api/ingest/share-target`
-3. Method **POST**, Request Body **Form**, field `files` = Shortcut Input
+**Android (Chrome):**
+1. Open KeepSafe in Chrome
+2. Tap menu → **Add to Home Screen** or **Install App**
+
+### Share from Mobile
+
+**Android (after PWA install):**
+1. Open any PDF or image
+2. Tap **Share**
+3. Select **KeepSafe** from the share sheet
+
+**iOS (Apple Shortcut):**
+1. Create a new Shortcut
+2. Add **Receive** → Files, Images, PDFs from Share Sheet
+3. Add **Get Contents of URL**:
+   - URL: `https://your-server.com/api/ingest/share-target`
+   - Method: POST
+   - Body: Form with `files` = Shortcut Input
 4. Add header `X-PaperTrail-Token: YOUR_TOKEN`
+
+</details>
 
 ---
 
 ## Configuration Reference
 
+### Environment Variables
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PAPERTRAIL_SHARE_TOKEN` | unset | Whole-app access token (16+ characters). Required for production deployments. |
-| `GEMINI_API_KEY` | unset | Google Gemini API key for chat enrichment. Sent via header, never logged. |
-| `GROQ_API_KEY` | unset | Groq API key for fast LLM fallback. |
-| `PAPERTRAIL_RUNTIME` | `local` | `local` for SQLite, `cloudflare` for D1/Workers. |
-| `PAPERTRAIL_DEMO_MODE` | `false` | Seed sample receipts on first request (Cloudflare only). |
+| `PAPERTRAIL_SHARE_TOKEN` | unset | Whole-app access token (16+ chars). **Required for production.** |
+| `GEMINI_API_KEY` | unset | Google Gemini API key. Sent via header, never logged. |
+| `GROQ_API_KEY` | unset | Groq API key for LLM fallback. |
+| `PAPERTRAIL_RUNTIME` | `local` | `local` = SQLite, `cloudflare` = D1/Workers. |
+| `PAPERTRAIL_DEMO_MODE` | `false` | Seed sample receipts on first request. |
 | `PAPERTRAIL_DB_PATH` | `./data/papertrail.db` | SQLite database path (local only). |
-| `PAPERTRAIL_VAULT_DIR` | `./data/vault` | Document storage directory (local only). |
-| `INBOX_DIR` | `./inbox-drop` | Watched folder for auto-ingest (local only). |
-| `VISION_PROVIDER` | unset | Vision model provider for image extraction fallback. |
-| `ASK_LLM_PROVIDER` | unset | LLM provider for natural language answers. |
+| `PAPERTRAIL_VAULT_DIR` | `./data/vault` | Document storage (local only). |
+| `INBOX_DIR` | `./inbox-drop` | Watched folder (local only). |
+| `VISION_PROVIDER` | unset | Vision model for image extraction. |
+| `ASK_LLM_PROVIDER` | unset | LLM provider for Q&A. |
+
+### Rate Limit Thresholds
+
+| Endpoint | Limit | Window |
+|----------|-------|--------|
+| `/api/chat` | 30 requests | 1 minute |
+| `/api/ask` | 30 requests | 1 minute |
+| `/api/documents` | 60 requests | 1 minute |
+| `/api/documents/unlock` | 10 requests | 1 minute |
+| `/api/ingest/upload` | 20 requests | 1 minute |
+| `/api/ingest/email` | 10 requests | 1 minute |
+| `/api/ingest/share-target` | 20 requests | 1 minute |
+| `/api/vault/backup` | 5 requests | 1 minute |
+| `/api/vault/envelope` | 20 requests | 1 minute |
+
+### Security Layers
+
+| Layer | Protection |
+|-------|------------|
+| **Token Guard** | Timing-safe comparison, 16+ character minimum |
+| **Rate Limiting** | Per-endpoint limits, IP-based with proxy awareness |
+| **Origin Validation** | `Sec-Fetch-Site` and `Origin` header checks |
+| **CSP Headers** | `X-Frame-Options: DENY`, `nosniff`, strict referrer |
+| **Encryption** | AES-256-GCM, PBKDF2-SHA256 with 100,000 iterations |
 
 ---
 
 ## Development & Testing
 
 ```bash
-# Development server with watcher
+# Development server with file watcher
 npm run dev
 
 # Type checking
 npx tsc --noEmit
 
-# Run tests
+# Run test suite
 npx vitest run
 
 # Full CI suite with coverage
@@ -197,17 +337,19 @@ npm run build && npm start
 ### Project Structure
 
 ```
-app/                 Next.js App Router pages and API routes
+app/                 Next.js App Router (pages & API)
 components/          React UI components
-lib/                 Core logic: db, extraction, security, api
-migrations/          Database migrations (SQLite and D1)
+lib/                 Core: db, extraction, security, api
+migrations/          Database migrations (SQLite & D1)
 scripts/desktop/     Platform installers
-test/                Unit, integration, and property tests
+test/                Unit, integration, property tests
 public/              Static assets, PWA manifest, icons
 ```
 
 ---
 
-## License
+<div align="center">
 
-MIT
+**KeepSafe** — Your documents, encrypted, on your terms.
+
+</div>

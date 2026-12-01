@@ -14,10 +14,9 @@ coverage/
 data/
 *.db
 
-# Environment files (keep example)
-.env
-.env.local
-.env*.local
+# Environment files (keep the committed example)
+.env*
+!.env.example
 .dev.vars
 
 # OS files
