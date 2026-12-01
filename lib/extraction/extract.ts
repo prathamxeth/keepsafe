@@ -213,8 +213,11 @@ async function runVision(
     return null;
   }
   const r = result.receipt;
+  // Vision states no terms. The OCR text is the only place a printed term can be read, and
+  // only when OCR read something: an empty read says nothing about the document.
+  const return_term = ocr && ocr.text !== '' ? ocr.parsed.return_term : NO_TERMS;
+  const warranty_term = ocr && ocr.text !== '' ? ocr.parsed.warranty_term : NO_TERMS;
   const parsed: ParsedReceipt = {
-    ...emptyParsed(),
     merchant: r.merchant,
     purchase_date: r.purchase_date,
     currency: r.currency,
@@ -223,11 +226,11 @@ async function runVision(
     tax_minor: r.tax_minor,
     tip_minor: r.tip_minor,
     total_minor: r.total_minor,
+    return_term,
+    warranty_term,
     is_recurring: r.is_recurring,
-    // Vision states no terms. The OCR text is the only place a printed term can be read, and
-    // only when OCR read something: an empty read says nothing about the document.
-    return_term: ocr && ocr.text !== '' ? ocr.parsed.return_term : NO_TERMS,
-    warranty_term: ocr && ocr.text !== '' ? ocr.parsed.warranty_term : NO_TERMS,
+    review_reasons: [],
+    provenance: [],
   };
   const extracted = toExtracted(parsed, 'vision');
   // The balance is the only independent check on numbers the model produced. Only an exact
